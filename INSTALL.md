@@ -300,3 +300,4 @@ the desktop app connects, and, for Wi-Fi, that the Web UI and TCP port 52148 ans
 | `utils/uploader/` | Write NVS values (GNSS UART, Wi-Fi, NTRIP) and the LittleFS image without rebuilding | [arduino-uploader](https://github.com/entr0-pi/arduino-uploader) |
 | `utils/desktop-app/` | Change settings on a running board over USB | [ESP32 NVS Key-Pair Manager](https://github.com/entr0-pi/arduino-nvs-desktop) |
 | `utils/ntrip/` | Find a nearby RTK2go base station | [RTK2go station finder](https://rtk2go.entr0-pi.com/) |
+| `utils/link-capture/` | Record BLE NMEA output and inspect its integrity in an offline viewer, or capture raw RTCM corrections from an NTRIP caster | [README](utils/link-capture/README.md) |

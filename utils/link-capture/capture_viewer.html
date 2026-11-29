@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light">
+<title>NMEA Capture Integrity</title>
+<style>
+:root{--bg:#f3f7fb;--paper:#fff;--ink:#173247;--muted:#61778a;--line:#dce6ee;--good:#158a91;--bad:#b84f3c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+.shell{width:min(1000px,calc(100% - 32px));margin:auto;padding:28px 0}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:20px}
+h1{font-size:1.6rem;margin:0;letter-spacing:-.02em}
+h2{font-size:1rem;margin:0 0 12px}
+button{font:inherit;font-weight:600;border:1px solid var(--ink);border-radius:9px;background:var(--ink);color:#fff;padding:8px 16px;cursor:pointer}
+button.secondary{background:#fff;color:var(--ink)}
+.config{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
+footer{margin-top:28px;padding-top:14px;border-top:1px solid var(--line)}
+a{color:#2468b5}
+.muted{color:var(--muted);font-size:.85rem}
+.drop{border:1.5px dashed #adc9da;border-radius:16px;background:#fff;padding:60px 20px;text-align:center}
+.drop.dragging{background:#e6f3fa}
+.error{padding:12px 16px;border:1px solid #e6b5a8;border-radius:10px;background:#fff2ed;color:#8f382b;margin-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.kpi,.panel{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.kpi b{display:block;font-size:1.7rem;font-weight:650;font-variant-numeric:tabular-nums}
+.kpi b.good{color:var(--good)}.kpi b.bad{color:var(--bad)}
+.grid{display:grid;grid-template-columns:1fr 1.4fr;gap:16px;margin-bottom:16px}
+.bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#eaf0f4;margin-bottom:12px}
+.bar span{height:100%}
+table{width:100%;border-collapse:collapse;font-size:.88rem}
+th{text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}
+th,td{padding:7px 6px;border-bottom:1px solid #e7edf2}
+tr:last-child td{border-bottom:0}
+.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:8px}
+.mono{font-family:Consolas,ui-monospace,monospace;font-size:.82rem;overflow-wrap:anywhere}
+.low{color:var(--bad);font-weight:600}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0;font-size:.88rem}dt{color:var(--muted)}dd{margin:0}
+[hidden]{display:none!important}
+@media(max-width:760px){.kpis{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header>
+  <div><h1>NMEA capture integrity</h1><div id="fileName" class="muted">Checksum, framing and message-type statistics from a ble_capture.py summary, plus a ble_config.json to repeat the capture.</div></div>
+  <button id="openButton">Open JSON</button>
+</header>
+<input id="fileInput" type="file" accept=".json,application/json" hidden>
+<div id="error" class="error" role="alert" hidden></div>
+<div id="drop" class="drop"><p>Drop a capture <b>.json</b> summary here, or use <b>Open JSON</b>.</p><p class="muted">Processed locally in your browser.</p></div>
+<div id="report" hidden>
+  <div class="kpis">
+    <div class="kpi"><span class="muted">Checksum-valid</span><b id="kValid">—</b><span id="kValidNote" class="muted"></span></div>
+    <div class="kpi"><span class="muted">Damaged sentences</span><b id="kBad">—</b><span class="muted">mismatch, missing, malformed, cut</span></div>
+    <div class="kpi"><span class="muted">Captured</span><b id="kBytes">—</b><span id="kBytesNote" class="muted"></span></div>
+    <div class="kpi"><span class="muted">Duration</span><b id="kTime">—</b><span id="kStop" class="muted"></span></div>
+  </div>
+  <div class="grid">
+    <section class="panel">
+      <h2>Integrity</h2>
+      <div id="bar" class="bar"></div>
+      <table><tbody id="integrityRows"></tbody></table>
+    </section>
+    <section class="panel">
+      <h2>Message types</h2>
+      <table><thead><tr><th>Sentence ID</th><th class="n">Received</th><th class="n">Valid</th><th class="n">Valid %</th><th class="n">Rate</th></tr></thead><tbody id="typeRows"></tbody></table>
+    </section>
+  </div>
+  <section class="panel"><h2>Capture</h2><dl id="details"></dl></section>
+  <div class="config">
+    <button id="configButton" class="secondary">Download ble_config.json</button>
+    <span class="muted">Repeats this capture: <code>python ble_capture.py --config ble_config.json</code> (or no arguments when saved next to the script).</span>
+  </div>
+</div>
+<footer class="muted">
+  <a href="README.md" target="_blank" rel="noopener">README</a>: how the capture works and what each figure means ·
+  <a href="https://gnsssimulator.com/tools/" target="_blank" rel="noopener noreferrer">GNSS Calculators &amp; Engineering Tools</a>: decode NMEA and RTCM, and more
+</footer>
+</div>
+<script>
+"use strict";
+(() => {
+  const $ = id => document.getElementById(id);
+  const num = v => typeof v === "number" && Number.isFinite(v) ? v : null;
+  const fmt = (v, d = 0) => num(v) === null ? "—" : v.toLocaleString(undefined, {maximumFractionDigits: d});
+  const pct = (v, d = 1) => num(v) === null ? "—" : fmt(v, d) + "%";
+  const bytes = v => num(v) === null ? "—" : v < 1024 ? fmt(v) + " B" : v < 1048576 ? fmt(v / 1024, 1) + " KiB" : fmt(v / 1048576, 2) + " MiB";
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+
+  // Accept the current "nmea" block, or adapt an older "nmea_quality" block.
+  function nmeaOf(data) {
+    if (data.nmea && typeof data.nmea === "object") return data.nmea;
+    const q = data.nmea_quality;
+    if (!q || typeof q !== "object") return null;
+    const elapsed = num(data.elapsed_seconds), types = {};
+    for (const [id, n] of Object.entries(q.sentence_ids || {}))
+      types[id] = {received: n, valid: q.checksum_valid_sentence_ids?.[id] ?? 0, rate_hz: elapsed ? n / elapsed : null};
+    return {complete: q.complete_candidates, valid: q.checksum_valid, checksum_error: q.checksum_invalid,
+      checksum_missing: q.checksum_missing, malformed: (q.malformed_complete_sentences ?? 0) + (q.checksum_malformed ?? 0),
+      interrupted: q.interrupted_sentences, trailing: q.incomplete_at_capture_end,
+      valid_percent: q.checksum_valid_percent_of_complete_candidates, unframed_bytes: q.bytes_outside_candidates, types};
+  }
+
+  const td = (text, cls) => el("td", text, cls);
+  const row = (...cells) => { const tr = el("tr"); tr.append(...cells); return tr; };
+  const fill = (id, ...nodes) => $(id).replaceChildren(...nodes);
+  const setText = (id, text, cls) => { $(id).textContent = text; if (cls !== undefined) $(id).className = cls; };
+  const swatch = color => { const s = el("span", undefined, "sw"); s.style.background = color; return s; };
+
+  function render(data, filename) {
+    if (!data || typeof data !== "object" || num(data.bytes) === null) throw new Error("This is not a ble_capture.py JSON summary.");
+    const m = nmeaOf(data);
+    if (!m) throw new Error("This summary has no NMEA analysis.");
+    setText("fileName", "Source file used: " + filename);
+
+    const damaged = (m.checksum_error ?? 0) + (m.checksum_missing ?? 0) + (m.malformed ?? 0) + (m.interrupted ?? 0);
+    setText("kValid", pct(m.valid_percent, 2), m.valid_percent === 100 ? "good" : "bad");
+    setText("kValidNote", fmt(m.valid) + " of " + fmt(m.complete) + " complete");
+    setText("kBad", fmt(damaged), damaged ? "bad" : "good");
+    setText("kBytes", bytes(data.bytes));
+    setText("kBytesNote", fmt(data.notifications) + " notifications");
+    setText("kTime", fmt(data.elapsed_seconds, 1) + " s");
+    setText("kStop", String(data.stop_reason ?? "").replaceAll("_", " "));
+
+    const parts = [
+      ["Checksum valid", m.valid, "#158a91"],
+      ["Checksum mismatch", m.checksum_error, "#c5674c"],
+      ["No checksum", m.checksum_missing, "#c99943"],
+      ["Malformed", m.malformed, "#8a77a6"],
+      ["Interrupted (cut by new $)", m.interrupted, "#8099af"],
+    ];
+    const total = parts.reduce((s, p) => s + (num(p[1]) ?? 0), 0);
+    fill("bar", ...parts.filter(([, value]) => total && value).map(([label, value, color]) => {
+      const s = el("span"); s.style.width = value / total * 100 + "%"; s.style.background = color; s.title = label + ": " + value; return s;
+    }));
+    const label = (color, text) => { const cell = td(); cell.append(swatch(color), text); return cell; };
+    fill("integrityRows",
+      ...parts.map(([text, value, color]) => row(label(color, text), td(fmt(value), "n"), td(total ? pct((value ?? 0) / total * 100) : "—", "n"))),
+      row(td("Trailing fragment (capture end)", "muted"), td(fmt(m.trailing), "n"), td()),
+      row(td("Bytes outside sentences", "muted"), td(bytes(m.unframed_bytes), "n"), td()));
+
+    const types = Object.entries(m.types || {}).sort((a, b) => b[1].received - a[1].received || a[0].localeCompare(b[0]));
+    const empty = td("No well-formed sentences.", "muted"); empty.colSpan = 5;
+    fill("typeRows", ...(types.length ? types.map(([id, t]) => {
+      const share = t.received ? t.valid / t.received * 100 : null;
+      return row(td(id, "mono"), td(fmt(t.received), "n"), td(fmt(t.valid), "n"),
+        td(pct(share), "n" + (share !== null && share < 100 ? " low" : "")), td(num(t.rate_hz) === null ? "—" : fmt(t.rate_hz, 2) + " Hz", "n"));
+    }) : [row(empty)]));
+
+    fill("details", ...[
+      ["Device", data.device_name || "Unnamed device"], ["Address", data.device_address],
+      ["Characteristic", data.characteristic_uuid, "mono"], ["Throughput", bytes(data.average_bytes_per_second) + "/s"],
+      ["Largest notification gap", fmt(data.largest_notification_gap_ms, 1) + " ms"], ["SHA-256", data.sha256, "mono"],
+    ].flatMap(([k, v, cls = ""]) => [el("dt", k), el("dd", v ?? "—", cls)]));
+
+    current = {data, filename};
+    $("drop").hidden = true; $("report").hidden = false; $("error").hidden = true;
+  }
+
+  // Rebuild the ble_capture.py ble_config.json that reproduces this capture:
+  // device/service/characteristic from the summary, seconds from requested_seconds
+  // (older summaries: elapsed_seconds rounded), output from the filename minus its timestamp.
+  let current = null;
+  function configFor({data, filename}) {
+    const elapsed = num(data.elapsed_seconds);
+    const seconds = num(data.requested_seconds) ?? (elapsed ? Math.max(1, Math.round(elapsed)) : 30);
+    const output = filename.replace(/_\d{8}_\d{6}(?:_\d+)?(?:\.bin)?\.json$/i, "").replace(/\.json$/i, "") || "capture";
+    const config = {device: data.device_address, service: data.service_uuid, characteristic: data.characteristic_uuid, seconds, output};
+    return JSON.stringify(Object.fromEntries(Object.entries(config).filter(([, v]) => v !== undefined && v !== null && v !== "")), null, 2) + "\n";
+  }
+  function downloadConfig() {
+    if (!current) return;
+    const url = URL.createObjectURL(new Blob([configFor(current)], {type: "application/json"}));
+    const link = el("a"); link.href = url; link.download = "ble_config.json";
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function load(file) {
+    if (!file) return;
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error("Choose the JSON summary, not the raw capture.");
+      let data;
+      try { data = JSON.parse(await file.text()); } catch { throw new Error("This file is not valid JSON."); }
+      render(data, file.name);
+    } catch (e) { $("error").textContent = e.message; $("error").hidden = false; }
+    $("fileInput").value = "";
+  }
+
+  $("openButton").addEventListener("click", () => $("fileInput").click());
+  $("configButton").addEventListener("click", downloadConfig);
+  $("fileInput").addEventListener("change", e => load(e.target.files[0]));
+  const drop = $("drop");
+  for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("dragging"); });
+  for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("dragging"); });
+  drop.addEventListener("drop", e => load(e.dataTransfer.files[0]));
+  window.addEventListener("dragover", e => e.preventDefault());
+  window.addEventListener("drop", e => e.preventDefault());
+  window.CaptureViewer = Object.freeze({load, render, configFor});
+})();
+</script>
+</body>
+</html>

@@ -39,6 +39,7 @@ Need RTK corrections? Find a free nearby base station with the [RTK2go station f
 | Build flags | [docs/FLAGS.md](docs/FLAGS.md) |
 | Architecture, data paths, Web UI API, repository layout | [docs/DIAGRAM.md](docs/DIAGRAM.md) |
 | USB configuration protocol | [docs/SERIAL.md](docs/SERIAL.md) |
+| Capturing BLE NMEA output and NTRIP RTCM streams, checking NMEA integrity | [utils/link-capture/README.md](utils/link-capture/README.md) |
 | Contributing | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ## Web UI

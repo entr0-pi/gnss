@@ -1,0 +1,14 @@
+{
+  "host": "caster.example.com",
+  "port": 2101,
+  "mountpoint": "MOUNTPOINT",
+  "user": "your-user-name",
+  "password": "your-password",
+  "ntrip_version": 2,
+  "tls": false,
+  "position": [45.5, -73.6, 50.0],
+  "gga_interval": 10,
+  "reconnect": true,
+  "reconnect_delay": 5,
+  "max_retries": 0
+}

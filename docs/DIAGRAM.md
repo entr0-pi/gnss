@@ -188,6 +188,10 @@ Use this order to debug quickly:
 5. Verify NVS keys/values (`utils/nvs-tester/check_nvs_keys.py`)
 6. Check runtime logs (`src/logger.cpp`, `include/logger.h`)
 
+For stream diagnostics, use [utils/link-capture](../utils/link-capture/README.md):
+`ble_capture.py` records BLE NMEA output and checks framing and checksums, with an offline
+report in `capture_viewer.html`; `ntrip_capture.py` records raw RTCM corrections from a caster.
+
 ## 12. Repository Layout
 
 ```text
@@ -202,11 +206,12 @@ Use this order to debug quickly:
 ├─ utils/board/          # Board retargeting script
 ├─ utils/build-tester/   # Build matrix tester + Dockerfile
 ├─ utils/desktop-app/    # Pointer to the USB config desktop app
+├─ utils/link-capture/   # BLE NMEA integrity capture/viewer + NTRIP RTCM recorder
 ├─ utils/mass-build/     # Docker build of every supported chip in one run
 ├─ utils/ntrip/          # Pointer to the RTK2go station finder
 ├─ utils/render-web/     # Web UI local dev server
 ├─ utils/uploader/       # NVS + LittleFS uploader GUI
-├─ .env.example          # Board retargeting template
+├─ .env.example1/2       # Board retargeting templates (ESP32-C3 / ESP32)
 ├─ partitions.csv
 └─ platformio.ini
 ```
@@ -216,5 +221,12 @@ Use this order to debug quickly:
 - `README.md` for project overview
 - `INSTALL.md` for setup/build/flash flow
 - `docs/FLAGS.md` for flag-specific details
+- `docs/SERIAL.md` for the USB serial config protocol
+- `docs/SERIAL COMPANION.md` for the firmware side of that protocol
+- `include/README.md` for `app.h` parameters
+- `build/README.md` for the Docker build and export
 - `utils/build-tester/README.md` for compile-matrix validation
 - `utils/board/BOARD_PORTING.md` for board retargeting
+- `utils/mass-build/README.md` for multi-board builds
+- `utils/render-web/README.md` for Web UI work without hardware
+- `utils/link-capture/README.md` for BLE NMEA and NTRIP RTCM capture

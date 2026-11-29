@@ -7,6 +7,9 @@
 .claude
 .kilocode/
 .kilo/
+.agents/
+AGENTS.md
+CLAUDE.md
 
 # Build artifacts
 build/bin/

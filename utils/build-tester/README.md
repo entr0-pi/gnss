@@ -27,42 +27,27 @@ Tests are organized in three tiers:
 
 **Tier C** validates that the `#error` guards actually fire on invalid combos.
 
-## Quick start (local)
+## Quick start (Docker)
 
-Requires PlatformIO installed on the host.
+The tester runs in Docker only. No host dependencies are needed beyond Docker. The image builds on top of `gnss-base` (see [build/README.md](../../build/README.md)), which already contains the toolchains, framework and libraries.
+
+The image copies the sources at build time, so rebuild it (step 1) after any source or flag change.
 
 ```bash
 # Run from the project root
-python utils/build-tester/build_Tester.py              # all tests
-python utils/build-tester/build_Tester.py --tier A      # smoke only
-python utils/build-tester/build_Tester.py --tier A,B    # smoke + pairwise
-python utils/build-tester/build_Tester.py --tests 0,10  # specific test IDs
-python utils/build-tester/build_Tester.py --list        # list all tests
+
+# Step 1: build the tester image
+docker build -t gnss-build-tester -f utils/build-tester/Dockerfile .
+
+# Step 2: run the tests
+docker run --rm gnss-build-tester                 # all tests
+docker run --rm gnss-build-tester --tier A        # smoke only
+docker run --rm gnss-build-tester --tier A,B      # smoke + pairwise
+docker run --rm gnss-build-tester --tests 0,10    # specific test IDs
+docker run --rm gnss-build-tester --list          # list all tests
 ```
 
 `--tier` and `--tests` can be combined to filter within a tier.
-
-## Quick start (Docker)
-
-No host dependencies required beyond Docker. The image builds on top of `gnss-base` (see [build/README.md](../../build/README.md)), which already contains the toolchains, framework and libraries.
-
-```bash
-# Step 1
-
-# Build the tester image
-docker build -t gnss-build-tester -f utils/build-tester/Dockerfile .
-
-# Step 2
-
-# Run all tests
-docker run --rm gnss-build-tester
-
-# Run only smoke tests
-docker run --rm gnss-build-tester --tier A
-
-# List available tests
-docker run --rm gnss-build-tester --list
-```
 
 To extract the log file from a run:
 
@@ -70,8 +55,6 @@ To extract the log file from a run:
 docker run --rm -v "${PWD}/results:/results" gnss-build-tester
 # Log available at ./results/build_test_results.log
 ```
-
-Locally the log is written to `utils/build-tester/build_test_results.log`; set `BUILD_TESTER_LOG` to change the path.
 
 Keep `platformio.ini.test` on the same platform, framework and library versions as `platformio.ini` and `build/Dockerfile.base`, otherwise the tester compiles against different packages than the production build.
 
