@@ -362,6 +362,32 @@ else    { vTaskDelay(BLE_FAIL_DELAY); }   // next loop overwrites out: the chunk
   <p class="meta">Not measured so far: the iPhone as central (every capture used the PC), and the real receiver's bytes per second (1.5&nbsp;KB is a test profile).</p>
 </div></section>
 
+<section class="band"><div class="wrap">
+  <h2>9. Next step: WiFi (TCP) path</h2>
+  <p>The same discard happens on the TCP mirror. In <code>task_tcp_io()</code>, a partial <code>write()</code> drops the unsent remainder into <code>uart2tcpDrops</code>. The BLE changes do not cover this path: there are no notifications, MTU or connection parameters over WiFi.</p>
+  <ul>
+    <li><b>Not measured yet.</b> A partial write happens when the socket's send buffer is full (a slow client or WiFi congestion). No TCP capture exists, so it is not known whether a 1.5&nbsp;KB-per-second burst fills it.</li>
+    <li><b>Likely fix:</b> keep the unsent bytes and retry them on the next loop, as in modification 1, and count the remainder while retrying.</li>
+    <li><b>Test:</b> build with <code>-DTCP_ENABLE=1</code>, record a client connected to port 5000 (<code>TCP_PORT</code>), feed <code>clean.bin</code> in <code>realtime</code> mode, and compare the recording with <code>compare_capture.py</code>. Bytes fed minus bytes written should equal <code>uart2tcpDrops</code>.</li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>10. RTCM (phone → board)</h2>
+  <p><b>Scope:</b> corrections the phone writes to the RX characteristic, which the board forwards to the GNSS UART. The NMEA retry and its counters (sections 6–7) do not apply here. The MTU and connection-interval changes apply to both directions.</p>
+  <p><b>Measured:</b> corrections reach RTK Fixed; input rate 1,000–1,500 B/s (as reported by the app); <code>ble2uartDrops</code> = 0.</p>
+  <p><b>Not measured:</b> the bytes the phone writes, its write rate, and any loss before the board.</p>
+  <h3>How to measure quality</h3>
+  <ol>
+    <li><b>Input rate.</b> Read <code>rxBytes</code> from <code>/api/status</code>, wait 60&nbsp;s, and read it again. Rate = difference ÷ 60. Expect 1,000–1,500&nbsp;B/s.</li>
+    <li><b>Loss before the board.</b> Over the same run, compare the app's sent-byte count with the <code>rxBytes</code> difference. Equal counts mean nothing was lost on the way in.</li>
+    <li><b>Loss on the board.</b> <code>ble2uartDrops</code> should stay at 0.</li>
+    <li><b>Quality of the result.</b> Run <code>python ble_capture.py --device MyGNSS --seconds 600</code> while RTCM flows. Then count the GGA sentences with fix quality 4 in the capture's <code>.txt</code> file:</li>
+  </ol>
+  <pre>python -c "import sys; l=[x for x in open(sys.argv[1],'rb') if x.startswith(b'$GNGGA')]; print(sum(x.split(b',')[6]==b'4' for x in l), 'of', len(l))" ble_capture_&lt;stamp&gt;.txt</pre>
+  <p>The share of GGA sentences at fix 4, after the first minute, is the quality score. 100% means the receiver stayed in RTK Fixed for the whole run.</p>
+</div></section>
+
 <script>
 {
 const runs=[
