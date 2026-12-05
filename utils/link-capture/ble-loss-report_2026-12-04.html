@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BLE NMEA loss report</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400;62..125,600;112,800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: technical test report for the firmware maintainer
+   IDEA a Swiss test-bench sheet: strict left edge, big hanging figures, red only for loss
+   PICTURE bytes-kept bars per run (first screen) + loss profile inside one 1 Hz epoch
+   COLOUR white / black / signal red #e4002b / one grey; night #0e0e0e
+   TYPE Archivo 112 wt 800 for titles and figures + Archivo text
+   LAYOUT laptop: title + conclusion left, kept-bars right; phone: title, conclusion, bars */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--grey:light-dark(#6b6b6b,#a3a3a3);--rule:light-dark(#d9d9d9,#333);--red:light-dark(#e4002b,#ff3b5c);--ok:light-dark(#111,#f2f2f2);--soft:light-dark(#f4f4f4,#1a1a1a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:800 clamp(32px,4.6vw,52px)/1.05 Archivo;font-stretch:112%;letter-spacing:-.02em;margin:0 0 18px}
+h2{font:800 26px/1.15 Archivo;font-stretch:112%;letter-spacing:-.01em;margin:0 0 14px;padding-top:14px;border-top:3px solid var(--ink)}
+h3{font:600 18px/1.3 Archivo;margin:22px 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:19px;max-width:60ch}
+.meta{color:var(--grey);font-size:14px}
+.top{display:grid;gap:clamp(24px,4vw,56px)}
+@media(min-width:900px){.top{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr)}}
+.bars{display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) 4.2em;gap:10px;align-items:center}
+.bar .l{font-size:14px;line-height:1.25}
+.bar .l small{display:block;color:var(--grey);font-size:13px}
+.track{height:26px;background:color-mix(in srgb,var(--red) 22%,var(--bg));position:relative}
+.fill{position:absolute;inset:0 auto 0 0;background:var(--ok)}
+.bar .v{font:800 20px/1 Archivo;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.key{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--grey);margin-top:6px}
+.key i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:18px;margin:22px 0 0}
+.figs b{display:block;font:800 clamp(30px,3.4vw,40px)/1 Archivo;font-stretch:112%}
+.figs span{font-size:14px;color:var(--grey)}
+.red{color:var(--red)}
+.scroll{overflow-x:auto;margin:10px 0 18px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:7px 8px;vertical-align:bottom}
+td{border-bottom:1px solid var(--rule);padding:7px 8px;vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+code,pre{font:13.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+code{background:var(--soft);padding:1px 4px;overflow-wrap:anywhere}
+pre{background:var(--soft);padding:14px 16px;overflow-x:auto;margin:10px 0 16px;border-left:3px solid var(--ink)}
+.cols{display:grid;gap:28px}
+@media(min-width:900px){.cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.prof{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:3px;align-items:end;height:180px;margin-top:12px}
+.prof div{background:var(--ok);position:relative}
+.prof div.lo{background:var(--red)}
+.axis{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:3px;font-size:13px;color:var(--grey);margin-top:4px}
+.axis span:nth-child(odd){visibility:visible}.axis span:nth-child(even){visibility:hidden}
+.zones{display:grid;grid-template-columns:202fr 270fr 62fr 966fr;font-size:13px;margin-top:8px;border-top:1px solid var(--rule)}
+.zones span{padding:4px 4px 0;border-left:1px solid var(--rule);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ol.mods{padding-left:1.3em;margin:0}
+ol.mods li{margin:0 0 14px;max-width:75ch}
+ol.mods b{font-weight:600}
+.tag{font-size:13px;font-weight:600;padding:1px 6px;border:1px solid currentColor;margin-left:6px;white-space:nowrap}
+.note{border-left:3px solid var(--red);padding:4px 0 4px 14px;margin:14px 0}
+.mod{border-top:1px solid var(--rule);padding-top:16px;margin-top:22px}
+.loc{font-size:14px;color:var(--grey);margin:0 0 8px}
+.loc code{color:var(--ink)}
+pre.diff .d{color:var(--red);display:block}
+pre.diff .a{color:light-dark(#0a6b2e,#5fd38a);display:block}
+pre.diff .c{color:var(--grey);display:block}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--grey);font-weight:600}.stack td.n{white-space:normal}.bar{grid-template-columns:6em minmax(0,1fr) 3.6em}.prof{height:140px}}
+</style>
+</head>
+<body>
+
+<section class="band"><div class="wrap top">
+  <div>
+    <h1>BLE NMEA loss report</h1>
+    <p class="lead">Bytes are lost between the GNSS UART and BLE in every run. In each case the bytes are dropped, never altered or reordered, and every gap is one or more whole notifications. The firmware discards a chunk when <code>notify()</code> is refused and never resends it. With a 1.5 KB burst every second, like a multi-constellation receiver at 1&nbsp;Hz, <b class="red">52% of the bytes are lost</b>.</p>
+    <p class="meta"><b>Report date:</b> 4 December 2026 · <b>Firmware version:</b> <code>Stable_v4.0_11-2026</code></p>
+    <p class="meta">Device <code>MyGNSS</code>, central = Windows PC running <code>ble_capture.py</code> (Bleak). Tests run 4 December 2026. Results below come from the capture files and from reading the firmware source. Anything not measured is labelled as such.</p>
+    <div class="figs">
+      <div><b>23</b><span>ATT MTU (20&nbsp;B per notification)</span></div>
+      <div><b>~300&nbsp;B</b><span>intact at the start of each 1&nbsp;Hz burst</span></div>
+      <div><b>2.9&nbsp;KB/s</b><span>highest rate carried with no loss</span></div>
+      <div><b class="red">48%</b><span>kept at 1.5&nbsp;KB per second</span></div>
+    </div>
+  </div>
+  <div>
+    <h3 style="margin-top:4px">Bytes kept, per run</h3>
+    <div class="bars" id="bars"></div>
+    <div class="key"><span><i style="background:var(--ok)"></i>kept</span><span><i style="background:color-mix(in srgb,var(--red) 22%,var(--bg))"></i>lost</span><span>P = preliminary run, feed command not recorded</span></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>1. Setup and key parameters</h2>
+  <p>The board was fed by a USB-UART adapter (COM5) wired to its GNSS UART, standing in for the receiver. <code>feed_uart.py</code> replays a generated NMEA file. <code>ble_capture.py</code> records the notifications on the BLE UART TX characteristic (<code>6e400003-…</code>) and checks NMEA integrity. Each capture was then compared byte by byte with the file that was fed.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Parameter</th><th>Value</th><th>Where</th></tr></thead>
+    <tbody id="params"></tbody>
+  </table></div>
+  <h3>Test files</h3>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>File</th><th>Content</th><th>Generated with</th></tr></thead>
+    <tbody>
+      <tr><td data-l="File"><code>test.bin</code></td><td data-l="Content">600 seconds of data at 1&nbsp;Hz, ~540&nbsp;B per second (8 sentences, GPS only), 323,229&nbsp;B, about 2% deliberate defects</td><td data-l="Generated with"><code>python gen_test_bin.py</code></td></tr>
+      <tr><td data-l="File"><code>clean.bin</code> (v1)</td><td data-l="Content">Same profile as <code>test.bin</code>, no defects, 323,923&nbsp;B</td><td data-l="Generated with"><code>python gen_test_bin.py --errors 0 --no-trailing --output clean.bin</code></td></tr>
+      <tr><td data-l="File"><code>clean.bin</code> (v2)</td><td data-l="Content">600 seconds, 1,490–1,499&nbsp;B per second (22 sentences: GGA, RMC, VTG, 4×GSA, GST, 15×GSV across GPS, GLONASS, Galileo, BeiDou), no defects, 898,711&nbsp;B</td><td data-l="Generated with"><code>python gen_test_bin.py --errors 0 --no-trailing --constellations 4 --output clean.bin</code></td></tr>
+    </tbody>
+  </table></div>
+  <h3>Generating the test files</h3>
+  <p>Run from <code>utils/link-capture/</code>. Both commands take a few seconds and need only the Python standard library. The random seed is fixed (default 42), so the same command always writes the same file.</p>
+  <pre>python gen_test_bin.py
+python gen_test_bin.py --errors 0 --no-trailing --constellations 4 --output clean.bin</pre>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>File</th><th>Command</th><th class="n">Size</th><th class="n">Sentences</th><th>Printed by the script</th></tr></thead>
+    <tbody>
+      <tr><td data-l="File"><code>test.bin</code></td><td data-l="Command"><code>python gen_test_bin.py</code></td><td data-l="Size" class="n">323,229 B</td><td data-l="Sentences" class="n">4,800</td><td data-l="Printed">Expected: 4778 complete, 4708 valid, 17 checksum mismatch, 21 no checksum, 32 malformed, 21 interrupted, 1 trailing, 17 with unframed junk before them</td></tr>
+      <tr><td data-l="File"><code>clean.bin</code></td><td data-l="Command"><code>python gen_test_bin.py --errors 0 --no-trailing --constellations 4 --output clean.bin</code></td><td data-l="Size" class="n">898,711 B</td><td data-l="Sentences" class="n">13,200</td><td data-l="Printed">Expected: 13200 complete, 13200 valid, 0 of every defect</td></tr>
+    </tbody>
+  </table></div>
+  <p>Options: <code>--seconds</code> (default 600), <code>--errors</code> (default 0.02), <code>--seed</code> (default 42), <code>--no-trailing</code>, <code>--constellations</code> (1 to 4, default 1). Without <code>--constellations 4</code>, <code>clean.bin</code> is the earlier 540&nbsp;B-per-second file (323,923 B), which the same generator reproduces byte for byte.</p>
+  <p><b>Check</b> the file with the analysis in <code>ble_capture.py</code> (no Bleak needed):</p>
+  <pre>python -c "import ble_capture as b; r = b.analyze_nmea(open('clean.bin','rb').read(), 600); r.pop('types'); print(r)"</pre>
+  <p>Expected for <code>clean.bin</code>: <code>complete 13200</code>, <code>valid 13200</code>, <code>valid_percent 100.0</code>. For <code>test.bin</code> (same command with that file name): <code>complete 4778</code>, <code>valid 4708</code>, <code>checksum_error 17</code>, <code>checksum_missing 21</code>, <code>malformed 32</code>, <code>interrupted 21</code>, <code>trailing 1</code>, <code>unframed_bytes 99</code>. These numbers were reproduced with the files above.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>2. Runs and results</h2>
+  <p>"Fed" is the stretch of the source file covered by the capture. "Kept" is the share of those bytes found in the capture. The NMEA columns come from <code>ble_capture.py</code>'s analysis in the capture's JSON summary.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Run</th><th>Feed command</th><th class="n">Capture</th><th class="n">Fed → received</th><th class="n">Kept</th><th class="n">Notifications</th><th class="n">Longest gap</th><th class="n">Valid sentences</th><th class="n">Checksum err / malformed / interrupted</th></tr></thead>
+    <tbody id="runs"></tbody>
+  </table></div>
+  <p class="meta">Capture file prefix: <code>ble_capture_20261204_</code>. The P1–P3 feed commands weren't recorded. Their captures show the timing: about 1&nbsp;s between bursts in P2 and P3, and an average input of ~4.1&nbsp;KB/s in P1 (the whole of <code>test.bin</code> in 79.6&nbsp;s).</p>
+
+  <h3>What the byte-level comparison shows, in every run</h3>
+  <ul>
+    <li>Every byte received comes from the fed file, in the same order. Nothing was duplicated, reordered or changed: every damaged sentence is a <b>splice</b> of two sentences around a gap, for example <code>$GNGST,100000.00,0.012,…,0.009,$GNGGA,100001.00,…</code>.</li>
+    <li>Gaps have the size of whole notifications. In T1 (32-byte writes, sent as 20&nbsp;+&nbsp;12&nbsp;B notifications) every one of the 7 gaps is exactly 12&nbsp;B, bytes 20–31 of a write. T2 gaps are 12&nbsp;+&nbsp;32·k&nbsp;B. T3 gaps (20&nbsp;B notifications only) are nearly all multiples of 20&nbsp;B.</li>
+    <li>No gap has an arbitrary size, which a UART receive overflow or a full stream buffer would produce.</li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+  <div>
+    <h2>3. Loss inside a 1&nbsp;Hz burst (T4)</h2>
+    <p>56 whole seconds of data were captured, and none arrived complete. Each second kept between 23% and 80% of its bytes, 48% on average. The first lost byte was at 300–350&nbsp;B into the second in 39 of the 56 seconds, and at 400–500&nbsp;B in most of the others. The same ~320&nbsp;B intact start was seen in P2 and P3, where one second was only ~540&nbsp;B.</p>
+    <p>The link sent 681&nbsp;B/s on average and stayed idle for up to 893&nbsp;ms between bursts, although it carried 2.9&nbsp;KB/s in T3.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Type (57 seconds sent)</th><th class="n">Sent</th><th class="n">Received</th><th class="n">Valid</th></tr></thead>
+      <tbody>
+        <tr><td>GNGGA / GNRMC / GNVTG</td><td class="n">57 each</td><td class="n">57 each</td><td class="n">56 / 57 / 57</td></tr>
+        <tr><td>GNGSA (×4)</td><td class="n">228</td><td class="n">151</td><td class="n">95</td></tr>
+        <tr><td>GNGST</td><td class="n">57</td><td class="n red">12</td><td class="n">12</td></tr>
+        <tr><td>GPGSV / GLGSV / GAGSV</td><td class="n">171 each</td><td class="n">50 / 46 / 49</td><td class="n">41 / 41 / 47</td></tr>
+        <tr><td>GBGSV</td><td class="n">285</td><td class="n">89</td><td class="n">87</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div>
+    <h3 style="margin-top:0">Bytes kept by position within one second (T4)</h3>
+    <div class="prof" id="prof" role="img" aria-label="Kept share by 100-byte position: 100% up to 300 bytes, then 20 to 55%"></div>
+    <div class="axis" id="axis"></div>
+    <div class="zones"><span>GGA RMC VTG</span><span>4 × GSA</span><span>GST</span><span>15 × GSV</span></div>
+    <p class="meta" style="margin-top:10px">Each bar covers 100&nbsp;B of the 1.5&nbsp;KB second, averaged over 56 seconds. Black: 100% kept. Red: partly lost.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>4. Rate and stalls (T1–T3)</h2>
+  <ul>
+    <li><b>Spreading the same volume removes most of the loss.</b> At ~450–500&nbsp;B/s, sent evenly in 32-byte writes (T1), 99.4% arrived, against ~75% for the same file in one burst per second (P2, P3).</li>
+    <li><b>The link carried at least 2.9&nbsp;KB/s.</b> In T3, the part of the file fed at the top of the ramp (2.6–2.9&nbsp;KB/s target, about 25&nbsp;KB) arrived intact, at 2,868–2,875&nbsp;B/s, which is about 143 notifications per second.</li>
+    <li><b>Loss also happens at low rates, in episodes.</b> In T1, 6 consecutive writes lost their second notification at ~17.8–18.0&nbsp;s. In T3, there was loss in the low-rate part of the ramp (target below 1.7&nbsp;KB/s). The longest gap between notifications in T1–T3 was 118–121&nbsp;ms.</li>
+    <li><b>Full notifications lose less.</b> At the same ramp, 32-byte writes (20&nbsp;+&nbsp;12&nbsp;B notifications) kept 78.8% and 40-byte writes (20&nbsp;+&nbsp;20&nbsp;B) kept 89.4%.</li>
+  </ul>
+  <p class="meta">In T2 and T3, the position of a byte in the ramp is worked out from its offset in the file, assuming the feed followed its target rate. The figures above don't depend on that estimate being exact.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>5. Where the bytes are discarded</h2>
+  <p>The UART → BLE path in <code>src/main.cpp</code> (read from source):</p>
+  <pre>// task_ble_tx
+got = xStreamBufferReceive(g_sb_uart2ble, out, max_payload, BLE_TX_WAIT_TICKS);  // bytes leave the buffer
+...
+g_txChar->setValue(out, got);
+bool ok = g_txChar->notify();
+if (ok) { g_bleStatus.txBytes += got; }
+if (ok) { ... vTaskDelay(BLE_OK_DELAY or BLE_LOW_RATE_DELAY_MS); }
+else    { vTaskDelay(BLE_FAIL_DELAY); }   // next loop overwrites out: the chunk is lost</pre>
+  <ul>
+    <li>A chunk leaves the stream buffer <b>before</b> <code>notify()</code>. If <code>notify()</code> returns false, the chunk is not retried.</li>
+    <li>This loss isn't counted anywhere. <code>txBytes</code> only counts accepted notifications, and <code>uart2bleDrops</code> only counts bytes rejected by a full stream buffer, in <code>task_uart_rx</code>.</li>
+    <li><code>max_payload</code> is computed once, when the task starts, and is capped at <code>BLE_NOTIFY_CHUNK</code> = 20. A larger negotiated MTU would not be used.</li>
+    <li><code>NimBLEDevice::setMTU(BLE_MTU)</code> requests 23. The MTU is read in <code>onConnect()</code> with <code>connInfo.getMTU()</code>, and there is no <code>onMTUChange</code> callback.</li>
+  </ul>
+  <p class="note">This code path explains every gap measured: whole notifications, in order, nothing altered. The device has not yet been seen returning false from <code>notify()</code>: no counter for refusals exists today. Why the stack refuses (buffer exhaustion, how the central schedules its connection events) has not been measured either. Test A below confirms the first point.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>6. Proposed modifications</h2>
+  <ol class="mods">
+    <li><b>Retry a refused notification.</b><span class="tag">necessary</span><br>In <code>task_ble_tx</code>, keep <code>out</code> and <code>pending</code> when <code>notify()</code> fails, and send the same chunk again after <code>BLE_FAIL_DELAY</code>. Read a new chunk only after a success, and clear the pending chunk on disconnect. Bytes are then lost only when the 4,096&nbsp;B stream buffer is full, which <code>uart2bleDrops</code> already counts.<br><b>On its own, this may not be enough at 1.5&nbsp;KB per second.</b> The ≥2.9&nbsp;KB/s figure was measured with almost no refusals, so it does not apply during a burst. In run T4 the link accepted about 34 notifications per second (0.68&nbsp;KB/s) and about 2,200 chunks were refused. If retry keeps that drain rate, the 1.5&nbsp;KB/s of a 1&nbsp;Hz receiver fills the buffer in about 5&nbsp;s and the excess is counted in <code>uart2bleDrops</code>. This is an estimate from one run; retry has not been measured.</li>
+    <li><b>Count refusals and the buffer level.</b><span class="tag">necessary</span><br>Add <code>notifyFails</code> and <code>notifyDropBytes</code> to <code>g_bleStatus</code> and the <code>/api/status</code> BLE object (section 7, modification 2). Test B also needs the drain rate: the number of accepted notifications per second, and the stream-buffer fill level (for example <code>xStreamBufferBytesAvailable(g_sb_uart2ble)</code>, read in the status snapshot). Without these, the drain cannot be measured.</li>
+    <li><b>Use the negotiated MTU.</b><span class="tag">recommended</span><br>Change the default <code>BLE_MTU_CFG</code> to 185, and size <code>out[]</code> for the largest payload. Compute <code>max_payload</code> from <code>g_ble_mtu</code> on each loop, and update <code>g_ble_mtu</code> in an <code>onMTUChange</code> callback. A 1.5&nbsp;KB second then needs about 9 notifications instead of about 75, which raises the drain rate directly. Update <code>docs/FLAGS.md</code> to match.</li>
+    <li><b>Faster retry and connection parameters.</b><span class="tag">likely needed</span><br>Shorten <code>BLE_FAIL_DELAY</code> to about 5&nbsp;ms, so refused chunks are retried sooner and more notifications are accepted per second. Request a shorter connection interval in <code>onConnect()</code> (for example <code>updateConnParams(handle, 12, 24, 0, 400)</code>, 15–30&nbsp;ms). The central decides the final interval. Apply this if Test B shows the buffer filling run after run.</li>
+  </ol>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>7. Where and how the code would change</h2>
+  <p class="note"><b>Proposal only, not implemented.</b> Line numbers refer to the source at <code>Stable_v4.0_11-2026</code>. In the snippets, <span class="red">−</span> lines are removed and + lines added. Check the NimBLE-Arduino 2.5 callback and method signatures against the library headers when implementing.</p>
+
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>File</th><th>Where</th><th>Mod.</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td data-l="File"><code>src/main.cpp</code></td><td data-l="Where"><code>task_ble_tx()</code>, lines 1019–1073</td><td data-l="Mod.">1, 2, 3</td><td data-l="Change">keep a refused chunk and resend it, count refusals, payload size read on each loop</td></tr>
+      <tr><td data-l="File"><code>src/main.cpp</code></td><td data-l="Where"><code>struct BleStatus</code>, lines 144–157</td><td data-l="Mod.">2</td><td data-l="Change">new counter <code>notifyFails</code></td></tr>
+      <tr><td data-l="File"><code>src/main.cpp</code></td><td data-l="Where"><code>webui_get_ble_snapshot()</code>, lines 189–205</td><td data-l="Mod.">2</td><td data-l="Change">copy <code>notifyFails</code> into the snapshot</td></tr>
+      <tr><td data-l="File"><code>include/web_ui.h</code></td><td data-l="Where"><code>struct WebuiBleSnapshot</code>, lines 24–31</td><td data-l="Mod.">2</td><td data-l="Change">new field <code>notifyFails</code></td></tr>
+      <tr><td data-l="File"><code>src/web_ui.cpp</code></td><td data-l="Where">BLE object of <code>/api/status</code>, lines 160–167</td><td data-l="Mod.">2</td><td data-l="Change">new JSON field <code>ble.notifyFails</code></td></tr>
+      <tr><td data-l="File"><code>data/web/index.html</code>, <code>data/web/app.js</code>, <code>utils/render-web/mock_data.json</code></td><td data-l="Where">next to <code>uart2bleDrops</code> (index.html 320, app.js 462, mock_data.json 82)</td><td data-l="Mod.">2</td><td data-l="Change">show the counter in the Web UI and the mock API</td></tr>
+      <tr><td data-l="File"><code>src/main.cpp</code></td><td data-l="Where">line 160 (<code>g_ble_mtu</code>), <code>ServerCallbacks</code> lines 289–334</td><td data-l="Mod.">3</td><td data-l="Change">start at the default ATT MTU, follow the negotiated MTU through <code>onMTUChange</code>, reset on disconnect</td></tr>
+      <tr><td data-l="File"><code>include/app.h</code></td><td data-l="Where">lines 180–182</td><td data-l="Mod.">3</td><td data-l="Change"><code>BLE_MTU_CFG</code> default 23 → 185</td></tr>
+      <tr><td data-l="File"><code>docs/FLAGS.md</code>, <code>platformio.ini</code></td><td data-l="Where">FLAGS.md line 118, platformio.ini line 44</td><td data-l="Mod.">3</td><td data-l="Change">document the new default</td></tr>
+      <tr><td data-l="File"><code>src/main.cpp</code>, <code>include/app.h</code></td><td data-l="Where"><code>onConnect()</code>; app.h line 284</td><td data-l="Mod.">4</td><td data-l="Change">request connection parameters; <code>BLE_FAIL_DELAY</code> 15 → 5&nbsp;ms</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="mod">
+    <h3>Modification 1: resend a refused chunk</h3>
+    <p class="loc"><code>src/main.cpp</code>, <code>task_ble_tx()</code>, lines 1019–1074. Today the chunk is read into <code>out</code>, and on a refusal the next loop overwrites it. This change only keeps the chunk: no counter, and <code>max_payload</code> stays as it is today (modification 3 changes it).</p>
+<pre class="diff"><span class="c">static void task_ble_tx(void* arg) {
+  (void)arg;
+  uint8_t out[BLE_NOTIFY_CHUNK];
+  size_t max_payload = BLE_NOTIFY_CHUNK;
+  if (g_ble_mtu &gt; 3 &amp;&amp; (g_ble_mtu - 3) &lt; max_payload) {
+    max_payload = g_ble_mtu - 3;
+  }
+  const size_t low_rate_threshold = max_payload / 2;</span><span class="a">+  size_t pending = 0;   // bytes in out[] not yet accepted by notify()</span><span class="c">
+  for (;;) {
+    if (!(g_connected &amp;&amp; g_notifyEn &amp;&amp; g_txChar)) {</span><span class="a">+      pending = 0;      // link gone or unsubscribed: drop the pending chunk</span><span class="c">      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
+    }</span><span class="d">-    size_t got = 0;
+-    if (g_sb_uart2ble) {
+-      got = xStreamBufferReceive(g_sb_uart2ble, out, max_payload, BLE_TX_WAIT_TICKS);
+-    }
+-    if (got == 0) { vTaskDelay(pdMS_TO_TICKS(1)); continue; }</span><span class="a">+    if (pending == 0 &amp;&amp; g_sb_uart2ble) {   // read a new chunk only when out[] is free
++      pending = xStreamBufferReceive(g_sb_uart2ble, out, max_payload, BLE_TX_WAIT_TICKS);
++    }
++    if (pending == 0) { vTaskDelay(pdMS_TO_TICKS(1)); continue; }</span><span class="d">-    g_txChar-&gt;setValue(out, got);
+-    bool ok = g_txChar-&gt;notify();
+-    if (ok) { g_bleStatus.txBytes += got; }
+-    if (ok) {
+-      if (got &lt; low_rate_threshold) vTaskDelay(pdMS_TO_TICKS(BLE_LOW_RATE_DELAY_MS));
+-      else vTaskDelay(BLE_OK_DELAY);
+-    } else {
+-      vTaskDelay(BLE_FAIL_DELAY);
+-    }</span><span class="a">+    g_txChar-&gt;setValue(out, pending);
++    if (g_txChar-&gt;notify()) {
++      g_bleStatus.txBytes += pending;
++      const bool small = pending &lt; low_rate_threshold;
++      pending = 0;                                  // out[] is free again
++      vTaskDelay(small ? pdMS_TO_TICKS(BLE_LOW_RATE_DELAY_MS) : BLE_OK_DELAY);
++    } else {
++      vTaskDelay(BLE_FAIL_DELAY);                   // same chunk is sent again on the next loop
++    }</span><span class="c">  }
+}</span></pre>
+    <p>What changes: a refused chunk stays in <code>out</code> and is sent again. Meanwhile the UART keeps filling the 4&nbsp;KB stream buffer, and bytes are only dropped when that buffer is full, which <code>task_uart_rx</code> already counts in <code>uart2bleDrops</code>. The pacing after a success (1&nbsp;ms, or 100&nbsp;ms after a small chunk) is unchanged.</p>
+  </div>
+
+  <div class="mod">
+    <h3>Modification 2: count refusals</h3>
+    <p class="loc"><code>src/main.cpp</code> lines 144–157 and 189–205, the <code>else</code> branch of <code>task_ble_tx()</code> (line 1071), <code>include/web_ui.h</code> lines 24–31, <code>src/web_ui.cpp</code> lines 160–167</p>
+    <p>Modification 2 can be applied on its own, on the current code. Here a refused chunk is still discarded, so <code>notifyDropBytes</code> measures what is lost. This is the variant Test A uses. With modification 1 applied, a refused chunk is kept, so <code>notifyDropBytes</code> stays at 0 and can be left out.</p>
+<pre class="diff"><span class="c">// src/main.cpp, struct BleStatus
+  volatile uint32_t uart2bleDrops  = 0;      // drops when UART-&gt;BLE buffer is full</span><span class="a">+  volatile uint32_t notifyFails     = 0;      // notify() refused by the BLE stack
++  volatile uint32_t notifyDropBytes = 0;     // bytes discarded after a refusal</span><span class="c">  ...
+  void resetCounters() {
+    txBytes = 0; rxBytes = 0;
+    uart2bleDrops = 0; ble2uartDrops = 0;</span><span class="a">+    notifyFails = 0; notifyDropBytes = 0;</span><span class="c">  }
+
+// src/main.cpp, task_ble_tx(), else branch of the notify() test
+    } else {</span><span class="a">+      g_bleStatus.notifyFails++;
++      g_bleStatus.notifyDropBytes += got;    // the chunk is discarded (no modification 1)</span><span class="c">      vTaskDelay(BLE_FAIL_DELAY);
+    }
+
+// src/main.cpp, webui_get_ble_snapshot()
+  out.uart2bleDrops = g_bleStatus.uart2bleDrops;</span><span class="a">+  out.notifyFails     = g_bleStatus.notifyFails;
++  out.notifyDropBytes = g_bleStatus.notifyDropBytes;</span><span class="c">
+// include/web_ui.h, struct WebuiBleSnapshot
+  uint32_t uart2bleDrops;    // drops pushing UART-&gt;BLE stream buffer</span><span class="a">+  uint32_t notifyFails;      // notify() refusals
++  uint32_t notifyDropBytes;  // bytes discarded after a refusal</span><span class="c">
+// src/web_ui.cpp, /api/status
+    bleObj["uart2bleDrops"]  = ble.uart2bleDrops;</span><span class="a">+    bleObj["notifyFails"]     = ble.notifyFails;
++    bleObj["notifyDropBytes"] = ble.notifyDropBytes;</span></pre>
+    <p>In the Web UI, add "Notify refusals" and "Notify dropped bytes" lines next to "UART→BLE Drops" in <code>data/web/index.html</code> (line 320) and fill them in <code>data/web/app.js</code> (line 462). Add both keys, set to 0, to <code>utils/render-web/mock_data.json</code> (line 82).</p>
+  </div>
+
+  <div class="mod">
+    <h3>Modification 3: notifications sized to the negotiated MTU</h3>
+    <p class="loc"><code>include/app.h</code> lines 180–182, <code>src/main.cpp</code> line 160 and <code>ServerCallbacks</code> (lines 289–334), a new helper before <code>task_ble_tx()</code></p>
+<pre class="diff"><span class="c">// include/app.h</span><span class="d">-#define BLE_MTU_CFG 23</span><span class="a">+#define BLE_MTU_CFG 185          // requested; BLE_NOTIFY_CHUNK (= MTU - 3) becomes the buffer size</span><span class="c">
+// src/main.cpp, line 160</span><span class="d">-static volatile uint16_t g_ble_mtu = BLE_MTU;</span><span class="a">+static volatile uint16_t g_ble_mtu = 23;   // ATT default until the MTU exchange completes</span><span class="c">
+// src/main.cpp, new helper before task_ble_tx()</span><span class="a">+static size_t current_max_payload() {
++  const uint16_t mtu = g_ble_mtu;
++  const size_t payload = (mtu &gt; 3) ? size_t(mtu - 3) : 20;
++  return payload &lt; BLE_NOTIFY_CHUNK ? payload : BLE_NOTIFY_CHUNK;
++}</span><span class="c">
+// src/main.cpp, class ServerCallbacks</span><span class="a">+  void onMTUChange(uint16_t MTU, NimBLEConnInfo&amp; connInfo) override {
++    (void)connInfo;
++    g_ble_mtu = MTU;          // read by task_ble_tx on its next loop
++    g_bleStatus.mtu = MTU;    // shown on the status page
++  }</span><span class="c">
+  void onDisconnect(...) override {
+    ...
+    g_bleStatus.mtu = 0;</span><span class="a">+    g_ble_mtu = 23;           // next connection starts from the ATT default</span><span class="c">  }</span></pre>
+    <p>Why <code>g_ble_mtu</code> starts at 23: with <code>BLE_MTU_CFG</code> at 185, the current initial value would let the task send 182&nbsp;B notifications before the MTU exchange has finished. <code>onConnect()</code> keeps reading <code>connInfo.getMTU()</code> as today, and <code>onMTUChange</code> raises the value once the central agrees. Document the new default in <code>docs/FLAGS.md</code> (line 118) and in the <code>platformio.ini</code> comment (line 44).</p>
+  </div>
+
+  <div class="mod">
+    <h3>Modification 4 (likely needed): connection parameters and retry delay</h3>
+    <p class="loc"><code>src/main.cpp</code> <code>onConnect()</code> (lines 291–312), <code>include/app.h</code> line 284</p>
+<pre class="diff"><span class="c">// src/main.cpp, ServerCallbacks::onConnect(), after the MTU block</span><span class="a">+    // Ask for a 15-30 ms interval, no latency, 4 s timeout (the central decides)
++    pServer-&gt;updateConnParams(connInfo.getConnHandle(), 12, 24, 0, 400);</span><span class="c">
+// include/app.h</span><span class="d">-static const TickType_t BLE_FAIL_DELAY    = pdMS_TO_TICKS(15);</span><span class="a">+static const TickType_t BLE_FAIL_DELAY    = pdMS_TO_TICKS(5);   // retry sooner now that chunks are kept</span></pre>
+    <p><code>onConnect()</code> currently marks its <code>pServer</code> argument as unused with <code>(void)pServer</code>. Remove that line if the call is added.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>8. Tests to confirm</h2>
+  <p><b>Expected results are predictions:</b> the retry build has not been run. Test B decides whether modification 4 is needed.</p>
+  <h3>How to run each test</h3>
+  <ol>
+    <li><b>Prepare the files.</b> Generate <code>clean.bin</code> as in section 1. Wire the USB-UART adapter: adapter TX to the board's GNSS RX, common GND, 3.3&nbsp;V logic. Install the two Python packages the tools need: <code>python -m pip install pyserial bleak</code>.</li>
+    <li><b>Build and flash the firmware</b> for the test, as described in <code>build/README.md</code>. Builds are Docker-only. Test A needs <code>WEBUI_ENABLE=1</code> so the counters can be read (flags in <code>docs/FLAGS.md</code>).</li>
+    <li><b>Read the counters before the run.</b> Open the Web UI at the board's address, or request <code>/api/status</code>, and note <code>txBytes</code>, <code>uart2bleDrops</code>, and <code>notifyFails</code> / <code>notifyDropBytes</code> if the build has them.</li>
+    <li><b>Start the BLE capture</b> in one terminal, with a duration that covers the whole feed: <code>python ble_capture.py --device MAC --seconds N</code>. Use N = feed duration + 30&nbsp;s (see the durations below). Passing the name avoids the device menu.</li>
+    <li><b>Start the feed</b> in a second terminal within a few seconds, using the test's command.</li>
+    <li><b>Wait for the capture to finish</b>, then wait a few more seconds so the stream buffer can drain.</li>
+    <li><b>Read the counters again</b> and take the difference from step 3.</li>
+    <li><b>Compare the capture with the fed file:</b> <code>python compare_capture.py clean.bin ble_capture_&lt;stamp&gt;.bin</code>. This writes a Markdown report next to the capture. Use its kept-bytes figure and gap table.</li>
+    <li><b>Record the result</b> against the pass criteria in the table below.</li>
+  </ol>
+  <p><b>Feed durations.</b> The full <code>clean.bin</code> (898,711&nbsp;B) takes about 600&nbsp;s in <code>realtime</code> (Test B), about 1,800&nbsp;s at 500&nbsp;B/s (Test C), and about 515&nbsp;s in the ramp (Test D). For a quick run, generate a 60&nbsp;s file with <code>python gen_test_bin.py --errors 0 --no-trailing --constellations 4 --seconds 60 --output clean60.bin</code> and use <code>--file clean60.bin</code> with <code>--seconds 90</code>. Quick runs are not comparable with the full-file results, so record which file was used.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Test</th><th>Firmware</th><th>Command</th><th>Pass if</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Test">A. Confirm where the loss is</td><td data-l="Firmware">current code + counter (mod. 2), <code>WEBUI_ENABLE=1</code></td><td data-l="Command"><code>python feed_uart.py --port COM5 --baud 115200 --file clean.bin --mode realtime</code></td><td data-l="Pass if">Read the counters after the stream buffer has drained (a few seconds after the feed ends), and use the difference from before the run. <code>bytes fed</code> (898,711 B for <code>clean.bin</code>) − <code>txBytes</code> = <code>notifyDropBytes</code> + <code>uart2bleDrops</code>. Any gap between the two sides means bytes are lost outside the counted paths.</td></tr>
+      <tr><td data-l="Test">B. 1&nbsp;Hz burst, 1.5&nbsp;KB</td><td data-l="Firmware">mod. 1 + 2, with the drain counters (section 6, item 2)</td><td data-l="Command">same as A</td><td data-l="Pass if">100% of the bytes and 100% valid sentences. The stream buffer empties between bursts (fill level back to near 0 before the next second). Accepted notifications per second, about 75 for 1.5&nbsp;KB/s, are recorded. If the fill level rises run after run, modification 1 alone is not enough: apply modification 4.</td></tr>
+      <tr><td data-l="Test">C. Steady low rate</td><td data-l="Firmware">mod. 1 + 2</td><td data-l="Command"><code>python feed_uart.py --port COM5 --file clean.bin --mode constant --rate 500</code></td><td data-l="Pass if">100% of the bytes, including during stalls</td></tr>
+      <tr><td data-l="Test">D. Capacity ramp</td><td data-l="Firmware">mod. 1 + 2</td><td data-l="Command"><code>python feed_uart.py --port COM5 --baud 115200 --file clean.bin --mode ramp --min-rate 500 --max-rate 3000 --period 60 --chunk 40</code></td><td data-l="Pass if">Capacity with retry is not yet measured: the ≥2.9&nbsp;KB/s figure comes from the discard build. Pass: 100% up to the capacity found, and any loss above it appears in <code>uart2bleDrops</code>.</td></tr>
+      <tr><td data-l="Test">E. Larger notifications</td><td data-l="Firmware">mod. 1–3</td><td data-l="Command">B, then D</td><td data-l="Pass if">notifications larger than 20&nbsp;B in the capture's <code>notification_sizes</code>, 100% in B, a higher loss-free rate in D</td></tr>
+      <tr><td data-l="Test">F. iPhone as central</td><td data-l="Firmware">mod. 1–3</td><td data-l="Command">B with the iPhone connected</td><td data-l="Pass if"><code>txBytes</code> equals bytes fed, refusal counter stable, no gaps in the app's log</td></tr>
+      <tr><td data-l="Test">G. Real receiver</td><td data-l="Firmware">mod. 1–3</td><td data-l="Command">real GNSS at 1&nbsp;Hz, BLE capture 10&nbsp;min</td><td data-l="Pass if">100% valid sentences, <code>uart2bleDrops</code> = 0</td></tr>
+    </tbody>
+  </table></div>
+  <p class="meta">Not measured so far: the iPhone as central (every capture used the PC), and the real receiver's bytes per second (1.5&nbsp;KB is a test profile).</p>
+</div></section>
+
+<script>
+{
+const runs=[
+ {id:"P1",f:"not recorded (test.bin, ~4.1 KB/s average)",c:"200925 · 79.6 s",fed:323229,rx:165533,kept:51.2,n:"9,661 (20 B: 6,214; 12 B: 3,395)",gap:"122 ms",valid:"79.8% (1,962/2,459)",err:"357 / 98 / 26"},
+ {id:"P2",f:"not recorded (test.bin, one burst per second)",c:"201407 · 58.9 s",fed:27695,rx:20862,kept:75.3,n:"1,047 (20 B: 1,038)",gap:"1,006 ms",valid:"93.0% (264/284)",err:"15 / 2 / 29"},
+ {id:"P3",f:"not recorded (test.bin, one burst per second)",c:"201834 · 30.1 s",fed:12516,rx:9496,kept:75.9,n:"478 (20 B: 468)",gap:"1,010 ms",valid:"92.3% (120/130)",err:"8 / 0 / 13"},
+ {id:"T1",f:"--file clean.bin (v1) --mode constant --rate 500",c:"203546 · 30.1 s",fed:13536,rx:13452,kept:99.4,n:"839 (20 B: 423; 12 B: 416)",gap:"121 ms",valid:"98.5% (196/199)",err:"1 / 2 / 0"},
+ {id:"T2",f:"--file clean.bin (v1) --mode ramp --min-rate 500 --max-rate 3000 --period 60",c:"204355 · 60.1 s",fed:103456,rx:81488,kept:78.8,n:"5,018 (20 B: 2,659; 12 B: 2,359)",gap:"118 ms",valid:"82.0% (984/1,200)",err:"173 / 28 / 16"},
+ {id:"T3",f:"same as T2 + --chunk 40",c:"205239 · 60.1 s",fed:102400,rx:91580,kept:89.4,n:"4,579 (all 20 B)",gap:"119 ms",valid:"88.5% (1,193/1,348)",err:"123 / 19 / 5"},
+ {id:"T4",f:"--file clean.bin (v2, 1.5 KB per second) --mode realtime",c:"210414 · 60.1 s",fed:84935,rx:40921,kept:48.2,n:"2,050 (20 B: 2,033)",gap:"893 ms",valid:"86.5% (493/570)",err:"71 / 3 / 50"}];
+const short={P1:"random-like, ~4.1 KB/s",P2:"1 burst/s, 540 B",P3:"1 burst/s, 540 B",T1:"steady 500 B/s",T2:"ramp, 32 B writes",T3:"ramp, 40 B writes",T4:"1 burst/s, 1.5 KB"};
+const fmt=x=>x.toLocaleString("en-US");
+document.getElementById("bars").innerHTML=runs.map(r=>`<div class="bar"><div class="l">${r.id}<small>${short[r.id]}</small></div><div class="track"><div class="fill" style="width:${r.kept}%"></div></div><div class="v${r.kept<60?" red":""}">${r.kept}%</div></div>`).join("");
+document.getElementById("runs").innerHTML=runs.map(r=>`<tr><td data-l="Run"><b>${r.id}</b></td><td data-l="Feed command"><code>${r.f}</code></td><td data-l="Capture" class="n">${r.c}</td><td data-l="Fed → received" class="n">${fmt(r.fed)} → ${fmt(r.rx)} B</td><td data-l="Kept" class="n"><b class="${r.kept<60?"red":""}">${r.kept}%</b></td><td data-l="Notifications" class="n">${r.n}</td><td data-l="Longest gap" class="n">${r.gap}</td><td data-l="Valid" class="n">${r.valid}</td><td data-l="Err / malf / int" class="n">${r.err}</td></tr>`).join("");
+const params=[
+ ["ATT MTU requested","23 (BLE_MTU_CFG default; -DBLE_MTU_CFG=185 is commented out in platformio.ini)","include/app.h, platformio.ini"],
+ ["Payload per notification","20 B max (BLE_NOTIFY_CHUNK = BLE_MTU − 3); 20 B max in every capture","include/app.h, capture JSON"],
+ ["MTU seen by the firmware","read once in onConnect() via connInfo.getMTU(); no onMTUChange","src/main.cpp"],
+ ["UART → BLE stream buffer","SB_UART_TO_BLE_SIZE = 4,096 B, trigger level 1","include/app.h"],
+ ["Pull wait","BLE_TX_WAIT_TICKS = 50 ms","include/app.h"],
+ ["Delay after notify accepted","BLE_OK_DELAY = 1 ms; 100 ms (BLE_LOW_RATE_DELAY_MS) if the chunk was < 10 B","include/app.h"],
+ ["Delay after notify refused","BLE_FAIL_DELAY = 15 ms, then the chunk is dropped","include/app.h, src/main.cpp"],
+ ["GNSS_HZ_CFG","1 (default)","include/app.h"],
+ ["GNSS UART","115200 baud 8N1 (as fed); Serial1 RX buffer at library default (no setRxBufferSize)","src/main.cpp"],
+ ["UART read loop","task_uart_rx, priority 3, reads up to UART_CHUNK = 256 B, 2 ms idle poll","src/main.cpp, include/app.h"],
+ ["BLE send loop","task_ble_tx, priority 2","src/main.cpp"],
+ ["BLE stack","NimBLE-Arduino ^2.5.2, TX power ESP_PWR_LVL_P6","platformio.ini, src/main.cpp"],
+ ["Central","Windows PC, ble_capture.py (Bleak), Nordic UART TX characteristic 6e400003-…","capture JSON"],
+ ["Feeder","feed_uart.py via USB-UART adapter on COM5; 32 B writes unless --chunk","utils/link-capture"]];
+document.getElementById("params").innerHTML=params.map(p=>`<tr><td data-l="Parameter"><b>${p[0]}</b></td><td data-l="Value">${p[1]}</td><td data-l="Where" class="meta">${p[2]}</td></tr>`).join("");
+const prof=[100,100,100,55,34,20,42,29,39,31,29,44,28,44,31];
+document.getElementById("prof").innerHTML=prof.map((v,i)=>`<div class="${v<100?"lo":""}" style="height:${v}%" title="${i*100}–${i*100+100} B: ${v}% kept"></div>`).join("");
+document.getElementById("axis").innerHTML=prof.map((v,i)=>`<span>${i*100}</span>`).join("");
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# Local settings copied from the *.example files
+ble_config.json
+ntrip_config.json
+
+# Capture outputs (ble_capture.py) and their comparison reports (compare_capture.py)
+ble_capture_*.bin
+ble_capture_*.txt
+ble_capture_*.json
+ble_capture_*_report.md
+
+# Python cache
+__pycache__/
