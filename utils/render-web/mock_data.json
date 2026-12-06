@@ -80,6 +80,8 @@
       "txBytes": 10240,
       "rxBytes": 2048,
       "uart2bleDrops": 0,
+      "notifyFails": 0,
+      "notifyDropBytes": 0,
       "ble2uartDrops": 0
     },
     "gps": {

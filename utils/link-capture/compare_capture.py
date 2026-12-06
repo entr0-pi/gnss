@@ -177,6 +177,36 @@ def table(header, rows):
     return "\n".join(out)
 
 
+def whole_notification_lines(args, summary, gap_sizes, gap_count):
+    """Report lines saying how many gaps could be whole notifications.
+
+    --notify-size N tests multiples of N. Otherwise the notification sizes seen in the
+    capture's JSON summary are used (sizes that are at least 1% of the notifications, so
+    the full payload and the usual epoch-end tails), and a gap matches when it is a sum of
+    those sizes. With no summary the old 20 B payload is assumed. A match is necessary
+    for a whole-notification loss, not proof of it.
+    """
+    if args.notify_size == 0:
+        return []
+    if args.notify_size:
+        sizes = [args.notify_size]
+        label = f"multiples of {args.notify_size} B"
+    else:
+        seen = {int(k): v for k, v in (summary or {}).get("notification_sizes", {}).items()}
+        total = sum(seen.values())
+        sizes = sorted((s for s, c in seen.items() if s > 0 and c * 100 >= total), reverse=True)
+        if not sizes:
+            sizes = [20]
+        label = "sums of the notification sizes seen (" + ", ".join(f"{s} B" for s in sizes) + ")"
+
+    largest = max(gap_sizes)
+    reachable = [True] + [False] * largest
+    for n in range(1, largest + 1):
+        reachable[n] = any(n >= s and reachable[n - s] for s in sizes)
+    whole = sum(c for n, c in gap_sizes.items() if reachable[n])
+    return [f"{whole:,} of {gap_count:,} gaps are {label} (whole notifications).", ""]
+
+
 def render(args, src, cap, result, summary):
     s0, s1 = result["span"]
     fed = s1 - s0
@@ -217,10 +247,7 @@ def render(args, src, cap, result, summary):
     if sizes:
         common = ", ".join(f"{size} B ×{count}" for size, count in sorted(sizes.items(), key=lambda kv: (-kv[1], kv[0]))[:12])
         lines += ["## Gaps", "", f"Most frequent sizes: {common}. Largest: {max(sizes)} B.", ""]
-        if args.notify_size:
-            multiples = sum(c for s, c in sizes.items() if s % args.notify_size == 0)
-            lines += [f"{multiples:,} of {len(result['gaps']):,} gaps are multiples of {args.notify_size} B "
-                      "(whole notifications).", ""]
+        lines += whole_notification_lines(args, summary, sizes, len(result["gaps"]))
         rows = [[f"{c:,}", f"{o:,}", f"{n:,}", repr(src[o:o + min(n, 40)])[2:-1] + ("…" if n > 40 else "")]
                 for c, o, n in result["gaps"][:args.max_gaps]]
         lines += [table(["Capture offset", "Source offset", "Lost (B)", "Lost bytes (start)"], rows), ""]
@@ -291,8 +318,9 @@ def main():
     parser.add_argument("--epoch-marker", default="$GNGGA", help="sentence that starts an epoch (default: $GNGGA)")
     parser.add_argument("--window", type=int, default=8192,
                         help="forward search window in source bytes (default: 8192)")
-    parser.add_argument("--notify-size", type=int, default=20,
-                        help="notification payload, to test gap sizes against (default: 20, 0 = skip)")
+    parser.add_argument("--notify-size", type=int, default=None,
+                        help="test gap sizes as multiples of this payload (default: use the notification "
+                             "sizes in the capture's JSON summary, else 20; 0 = skip)")
     parser.add_argument("--max-gaps", type=int, default=50, help="gaps listed in the report (default: 50)")
     args = parser.parse_args()
 

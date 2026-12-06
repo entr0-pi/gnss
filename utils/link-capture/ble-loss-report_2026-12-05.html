@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BLE NMEA loss: root cause and fix</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400;62..125,600;112,800&display=swap" rel="stylesheet">
+<style>
+/* Same visual language as ble-loss-report_2026-12-04.html: white / black / signal red, Archivo. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--grey:light-dark(#6b6b6b,#a3a3a3);--rule:light-dark(#d9d9d9,#333);--red:light-dark(#e4002b,#ff3b5c);--ok:light-dark(#111,#f2f2f2);--soft:light-dark(#f4f4f4,#1a1a1a);--good:light-dark(#0a6b2e,#5fd38a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:800 clamp(32px,4.6vw,52px)/1.05 Archivo;font-stretch:112%;letter-spacing:-.02em;margin:0 0 18px}
+h2{font:800 26px/1.15 Archivo;font-stretch:112%;letter-spacing:-.01em;margin:0 0 14px;padding-top:14px;border-top:3px solid var(--ink)}
+h3{font:600 18px/1.3 Archivo;margin:22px 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+ul{max-width:75ch}li{margin-bottom:6px}
+.lead{font-size:19px;max-width:60ch}
+.meta{color:var(--grey);font-size:14px}
+.top{display:grid;gap:clamp(24px,4vw,56px)}
+@media(min-width:900px){.top{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr)}}
+.bars{display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:9.5em minmax(0,1fr) 4.2em;gap:10px;align-items:center}
+.bar .l{font-size:14px;line-height:1.25}
+.bar .l small{display:block;color:var(--grey);font-size:13px}
+.track{height:26px;background:color-mix(in srgb,var(--red) 22%,var(--bg));position:relative}
+.fill{position:absolute;inset:0 auto 0 0;background:var(--ok)}
+.bar .v{font:800 20px/1 Archivo;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.bars h4{margin:10px 0 0;font:600 14px/1.3 Archivo;color:var(--grey);text-transform:uppercase;letter-spacing:.04em}
+.key{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--grey);margin-top:6px}
+.key i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:18px;margin:22px 0 0}
+.figs b{display:block;font:800 clamp(30px,3.4vw,40px)/1 Archivo;font-stretch:112%}
+.figs span{font-size:14px;color:var(--grey)}
+.red{color:var(--red)}.good{color:var(--good)}
+.scroll{overflow-x:auto;margin:10px 0 18px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:7px 8px;vertical-align:bottom}
+td{border-bottom:1px solid var(--rule);padding:7px 8px;vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.after td{background:color-mix(in srgb,var(--good) 9%,var(--bg))}
+code,pre{font:13.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+code{background:var(--soft);padding:1px 4px;overflow-wrap:anywhere}
+pre{background:var(--soft);padding:14px 16px;overflow-x:auto;margin:10px 0 16px;border-left:3px solid var(--ink)}
+.cols{display:grid;gap:28px}
+@media(min-width:900px){.cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.prof{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:3px;align-items:end;height:180px;margin-top:12px}
+.prof div{background:var(--ok)}.prof div.lo{background:var(--red)}
+.axis{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:3px;font-size:13px;color:var(--grey);margin-top:4px}
+.axis span:nth-child(even){visibility:hidden}
+.zones{display:grid;grid-template-columns:202fr 270fr 62fr 966fr;font-size:13px;margin-top:8px;border-top:1px solid var(--rule)}
+.zones span{padding:4px 4px 0;border-left:1px solid var(--rule);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tag{font-size:13px;font-weight:600;padding:1px 6px;border:1px solid currentColor;white-space:nowrap}
+.note{border-left:3px solid var(--red);padding:4px 0 4px 14px;margin:14px 0}
+.fix{border-left:3px solid var(--good);padding:4px 0 4px 14px;margin:14px 0}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;max-width:78ch}
+.steps li{counter-increment:s;display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:8px;margin:0 0 14px}
+.steps li::before{content:counter(s);font:800 22px/1.2 Archivo;font-stretch:112%}
+.loc{font-size:14px;color:var(--grey);margin:18px 0 6px}.loc code{color:var(--ink)}
+pre.diff .d{color:var(--red);display:block}pre.diff .a{color:var(--good);display:block}pre.diff .c{color:var(--grey);display:block}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--grey);font-weight:600}.stack td.n{white-space:normal}.bar{grid-template-columns:7em minmax(0,1fr) 3.6em}.prof{height:140px}}
+</style>
+</head>
+<body>
+
+<section class="band"><div class="wrap top">
+  <div>
+    <h1>BLE NMEA loss: root cause and fix</h1>
+    <p class="lead">The board lost most of a 1&nbsp;Hz GNSS burst on the way to the phone, even though <code>notify()</code> never failed. The cause was the <b>number of notifications</b>: at the default MTU every notification carried 20&nbsp;B, and the BLE stack handled only about 13 to 26 of them at once and about 95 per second. <b class="good">Sizing notifications to the negotiated MTU (up to 182&nbsp;B) removed the loss: 100% on the iPhone, 99.5% on the PC.</b></p>
+    <p class="meta"><b>Report date:</b> 5 December 2026 · <b>Firmware:</b> <code>Stable_v4.0_11-2026</code> + modifications 2 and 3 · Device <code>MyGNSS</code> (ESP32), centrals: Windows PC (<code>ble_capture.py</code>, Bleak) and an iPhone app.</p>
+    <p class="meta">This report merges <code>ble-loss-report_2026-12-04.html</code> and <code>test-a-report_2026-12-05.md</code>. Numbers come from capture files and the board's counters. Anything not measured is labelled as such.</p>
+    <div class="figs">
+      <div><b class="red">52%</b><span>of a 1.5&nbsp;KB/s burst lost at MTU 23 (PC, 4 Dec)</span></div>
+      <div><b>~95/s</b><span>notifications the link sustained at 20&nbsp;B (≈1.9&nbsp;KB/s)</span></div>
+      <div><b>13–26</b><span>notifications that fit in one burst at 20&nbsp;B</span></div>
+      <div><b class="good">100%</b><span>kept at MTU 185 on the iPhone, burst and 6&nbsp;KB/s</span></div>
+    </div>
+  </div>
+  <div>
+    <h3 style="margin-top:4px">Bytes kept, before and after</h3>
+    <div class="bars" id="bars"></div>
+    <div class="key"><span><i style="background:var(--ok)"></i>kept</span><span><i style="background:color-mix(in srgb,var(--red) 22%,var(--bg))"></i>lost</span></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>1. The story in short</h2>
+  <ol class="steps">
+    <li><div><b>Symptom (4 Dec).</b> Bytes disappear in every run, always as whole notifications, never altered or reordered. With a 1.5&nbsp;KB burst each second, 52% is lost. Spreading the same data evenly removes most of the loss.</div></li>
+    <li><div><b>First hypothesis.</b> By reading the firmware, the loss was attributed to <code>notify()</code> being refused, after which <code>task_ble_tx</code> discards the chunk. The proposed fix was a retry, plus counters, a larger MTU and a connection-interval request.</div></li>
+    <li><div><b>Test A (5 Dec) rejected it.</b> With counters added, <code>notify()</code> was never refused (0 refusals, 0 dropped bytes, 0 stream-buffer drops), yet about 61% of the accepted bytes never arrived, on the PC and on the iPhone alike. The loss happens after <code>notify()</code> accepted the data, so a retry would never act.</div></li>
+    <li><div><b>Narrowing it down.</b> Follow-up runs showed that the loss depends on how many notifications are sent at once and per second, not on bytes: a burst of 256&nbsp;B was safe, 512&nbsp;B was not, and delivery plateaued near 1.9&nbsp;KB/s however fast the feed ran. Wi-Fi cost about 20% on an even feed but did not explain the burst loss.</div></li>
+    <li><div><b>Fix.</b> Notifications sized to the negotiated MTU (modification 3, section 6). A 1.5&nbsp;KB second becomes about 9 notifications instead of about 75, below the limit. Results: 100% on the iPhone for a 1&nbsp;Hz burst and for even feeds up to 6&nbsp;KB/s, 99.5% on the PC.</div></li>
+  </ol>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>2. What was observed (4 December, PC, MTU 23)</h2>
+  <p>The board was fed by a USB-UART adapter (COM5) wired to its GNSS UART, standing in for the receiver. <code>feed_uart.py</code> replays a generated NMEA file. <code>ble_capture.py</code> records the notifications on the BLE UART TX characteristic and checks NMEA integrity. Each capture was compared byte by byte with the fed file (<code>compare_capture.py</code>). Test files and commands are in appendix A.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Run</th><th>Feed command</th><th class="n">Capture</th><th class="n">Fed → received</th><th class="n">Kept</th><th class="n">Notifications</th><th class="n">Longest gap</th><th class="n">Valid sentences</th><th class="n">Checksum err / malformed / interrupted</th></tr></thead>
+    <tbody id="runs"></tbody>
+  </table></div>
+  <p class="meta">Capture file prefix <code>ble_capture_20261204_</code>. The P1–P3 feed commands weren't recorded: about 1&nbsp;s between bursts in P2 and P3, an average input of ~4.1&nbsp;KB/s in P1.</p>
+
+  <h3>Byte-level comparison, in every run</h3>
+  <ul>
+    <li>Every byte received comes from the fed file, in order. Nothing was duplicated, reordered or changed. Every damaged sentence is a <b>splice</b> of two sentences around a gap, for example <code>$GNGST,100000.00,0.012,…,0.009,$GNGGA,100001.00,…</code>.</li>
+    <li>Gaps have the size of whole notifications: in T1 (32&nbsp;B writes sent as 20&nbsp;+&nbsp;12&nbsp;B) every one of the 7 gaps is exactly 12&nbsp;B; T3 gaps are nearly all multiples of 20&nbsp;B.</li>
+    <li>No gap has an arbitrary size, which a UART overflow or a full stream buffer would produce.</li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+  <div>
+    <h2>3. Loss inside a 1&nbsp;Hz burst (T4)</h2>
+    <p>56 whole seconds were captured and none arrived complete. Each second kept between 23% and 80% of its bytes, 48% on average. The first lost byte was at 300–350&nbsp;B into the second in 39 of 56 seconds. The same ~320&nbsp;B intact start was seen in P2 and P3.</p>
+    <p>The link sent 681&nbsp;B/s on average and stayed idle for up to 893&nbsp;ms between bursts.</p>
+    <p><b>This ~300&nbsp;B is about 15 notifications of 20&nbsp;B</b>, which matches the burst-size threshold found later (section 5).</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Type (57 seconds sent)</th><th class="n">Sent</th><th class="n">Received</th><th class="n">Valid</th></tr></thead>
+      <tbody>
+        <tr><td>GNGGA / GNRMC / GNVTG</td><td class="n">57 each</td><td class="n">57 each</td><td class="n">56 / 57 / 57</td></tr>
+        <tr><td>GNGSA (×4)</td><td class="n">228</td><td class="n">151</td><td class="n">95</td></tr>
+        <tr><td>GNGST</td><td class="n">57</td><td class="n red">12</td><td class="n">12</td></tr>
+        <tr><td>GPGSV / GLGSV / GAGSV</td><td class="n">171 each</td><td class="n">50 / 46 / 49</td><td class="n">41 / 41 / 47</td></tr>
+        <tr><td>GBGSV</td><td class="n">285</td><td class="n">89</td><td class="n">87</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div>
+    <h3 style="margin-top:0">Bytes kept by position within one second (T4)</h3>
+    <div class="prof" id="prof" role="img" aria-label="Kept share by 100-byte position: 100% up to 300 bytes, then 20 to 55%"></div>
+    <div class="axis" id="axis"></div>
+    <div class="zones"><span>GGA RMC VTG</span><span>4 × GSA</span><span>GST</span><span>15 × GSV</span></div>
+    <p class="meta" style="margin-top:10px">Each bar covers 100&nbsp;B of the 1.5&nbsp;KB second, averaged over 56 seconds. Black: 100% kept. Red: partly lost.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>4. First hypothesis and why it was rejected</h2>
+  <p>The UART → BLE path in <code>src/main.cpp</code> reads a chunk from the stream buffer, then calls <code>notify()</code>:</p>
+  <pre>// task_ble_tx (before the fix)
+got = xStreamBufferReceive(g_sb_uart2ble, out, max_payload, BLE_TX_WAIT_TICKS);  // bytes leave the buffer
+g_txChar->setValue(out, got);
+bool ok = g_txChar->notify();
+if (ok) { g_bleStatus.txBytes += got; }
+else    { vTaskDelay(BLE_FAIL_DELAY); }   // next loop overwrites out: the chunk is lost</pre>
+  <p>A refused chunk would be lost without trace, and nothing counted refusals, so the 4 December report proposed retry (modification 1) and counters (modification 2). It also estimated about 2,200 refusals in T4. <b>That figure was an inference, never observed.</b></p>
+
+  <h3>Test A: counters on the current code</h3>
+  <p>Firmware with modification 2 (<code>notifyFails</code>, <code>notifyDropBytes</code>), web UI on (Wi-Fi on), MTU 23. Feed <code>clean60.bin</code> (89,743&nbsp;B, 59.2&nbsp;s) with <code>--mode realtime</code>. Counters were read after a board restart and after the feed ended.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Measure</th><th class="n">PC capture</th><th class="n">iPhone</th></tr></thead>
+    <tbody>
+      <tr><td>Fed</td><td class="n">89,743 B</td><td class="n">89,743 B</td></tr>
+      <tr><td>Accepted by <code>notify()</code> (<code>txBytes</code>)</td><td class="n">≈ 89,700 B</td><td class="n">≈ 89,700 B</td></tr>
+      <tr><td><code>notifyFails</code> / <code>notifyDropBytes</code> / <code>uart2bleDrops</code></td><td class="n">0 / 0 / 0</td><td class="n">0 / 0 / 0</td></tr>
+      <tr><td>Received</td><td class="n red">35,001 B (39.0%)</td><td class="n red">34,738 B (38.7%)</td></tr>
+      <tr><td>Lost after <code>notify()</code></td><td class="n">≈ 54,700 B</td><td class="n">≈ 55,000 B</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li>Fed minus <code>txBytes</code> is about 40&nbsp;B, against a counted loss of 0: the books balance, so nothing is lost before <code>notify()</code>.</li>
+    <li><code>notify()</code> never returned false and the stream buffer never overflowed. <b>The loss is after <code>notify()</code> accepted the data</b>: about 61% of the accepted bytes never arrived.</li>
+    <li>The same on two different centrals, so the capture setup is not the cause. About 25–30 notifications per second arrived, against about 76 accepted per second, at 20&nbsp;B each. Of the sentences that arrived on the PC, 75–82% were valid.</li>
+    <li><b>Retry (modification 1) would never have acted.</b></li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>5. Narrowing the root cause (5 December, iPhone, MTU 23)</h2>
+  <p>All runs use <code>clean60.bin</code> and <code>feed_uart.py</code> on the MTU 23 build, iPhone as central. Wi-Fi was off unless stated, so the counters couldn't be read. "Kept" is the share of the fed bytes received.</p>
+
+  <h3>Wi-Fi explains only part of it</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Feed</th><th>Wi-Fi</th><th class="n">iPhone</th><th class="n">PC</th></tr></thead>
+    <tbody>
+      <tr><td>1 Hz burst (<code>--mode realtime</code>)</td><td>on</td><td class="n red">38.7%</td><td class="n red">39.0%</td></tr>
+      <tr><td>1 Hz burst (<code>--mode realtime</code>)</td><td>off</td><td class="n red">≈ 33% (30 KB of 90 KB)</td><td class="n">not run</td></tr>
+      <tr><td>Even 1.5 KB/s, 32 B writes</td><td>on</td><td class="n">≈ 80%</td><td class="n">≈ 80%</td></tr>
+      <tr><td>Even 1.5 KB/s, 32 B writes</td><td>off</td><td class="n">100%</td><td class="n">≈ 80%</td></tr>
+    </tbody>
+  </table></div>
+  <p>Wi-Fi coexistence costs about 20% on an even feed, but the burst loss is the same with Wi-Fi on or off. (The PC's 80% with Wi-Fi off was recorded with several other Bluetooth devices connected to it; this was not tested separately, and the PC later reached 99.5%, section 6.)</p>
+
+  <div class="cols">
+    <div>
+      <h3>Burst size, at the same average 1.5&nbsp;KB/s</h3>
+      <div class="scroll"><table>
+        <thead><tr><th class="n">Bytes written at once (<code>--chunk</code>)</th><th class="n">Kept</th></tr></thead>
+        <tbody>
+          <tr><td class="n">32</td><td class="n">100%</td></tr>
+          <tr><td class="n">128</td><td class="n">99.2%</td></tr>
+          <tr><td class="n">256</td><td class="n">99.6%</td></tr>
+          <tr><td class="n">512</td><td class="n red">74.9%</td></tr>
+          <tr><td class="n">≈ 1,500 (1 Hz burst)</td><td class="n red">≈ 33%</td></tr>
+        </tbody>
+      </table></div>
+      <p>Loss starts between 256 and 512&nbsp;B per burst, that is <b>13 to 26 notifications of 20&nbsp;B</b>. The average rate is the same in every row, so this is not a rate problem.</p>
+    </div>
+    <div>
+      <h3>Sustained rate, even feed, 32&nbsp;B writes</h3>
+      <div class="scroll"><table>
+        <thead><tr><th class="n">Rate</th><th class="n">Kept</th><th class="n">Delivered</th></tr></thead>
+        <tbody>
+          <tr><td class="n">1,000 B/s</td><td class="n">100%</td><td class="n">1,000 B/s</td></tr>
+          <tr><td class="n">1,500 B/s</td><td class="n">100%</td><td class="n">1,500 B/s</td></tr>
+          <tr><td class="n">2,000 B/s</td><td class="n">97.7%</td><td class="n">≈ 1,950 B/s</td></tr>
+          <tr><td class="n">2,900 B/s</td><td class="n red">65.8%</td><td class="n">≈ 1,910 B/s</td></tr>
+          <tr><td class="n">3,500 B/s</td><td class="n red">55%</td><td class="n">≈ 1,925 B/s</td></tr>
+          <tr><td class="n">4,000 B/s</td><td class="n red">47%</td><td class="n">≈ 1,880 B/s</td></tr>
+        </tbody>
+      </table></div>
+      <p>Delivery plateaus near <b>1.9&nbsp;KB/s, about 95 notifications per second</b>. This does not reproduce the "2.9&nbsp;KB/s carried with no loss" of the 4 December ramp tests (T3), which was a transient.</p>
+    </div>
+  </div>
+
+  <h3>Root cause</h3>
+  <p class="note">At MTU 23 the board sends 20&nbsp;B notifications. The stack accepts them (<code>notify()</code> returns true) but delivers only about 13 to 26 per burst and about 95 per second. Anything beyond is lost silently after acceptance. Both limits are in <b>notifications</b>, not bytes, so a notification carrying 20&nbsp;B wastes capacity that a 182&nbsp;B one would use.</p>
+  <ul>
+    <li><b>The connection interval does not look like the limit.</b> An even feed reaches 100% at 1.5&nbsp;KB/s on the default parameters.</li>
+    <li><b>Why <code>notify()</code> never failed (code reading, not measured).</b> <code>task_ble_tx</code> calls <code>setValue(out, got)</code> then <code>notify()</code> with no payload. In NimBLE-Arduino 2.x this ends in <code>ble_gatts_chr_updated()</code>, which only sets a "modified" flag per characteristic and connection and schedules the host task (<code>ble_gatts.c</code>, around lines 2132 to 2141). The host reads the characteristic value later. Several <code>setValue</code> calls before the host runs overwrite each other and only the last value is sent, while every <code>notify()</code> returns true. This fits 0 refusals, loss after acceptance, whole-notification gaps and the dependence on burst size. <b>It was not tested directly.</b></li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>6. Solutions considered, and the final fix</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Idea</th><th>What it does</th><th>Outcome</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Idea"><b>1. Retry a refused notification</b></td><td data-l="What">Keep the chunk and resend after <code>BLE_FAIL_DELAY</code>.</td><td data-l="Outcome"><span class="tag red">rejected</span> Test A: no refusals, so it would never act. Not applied.</td></tr>
+      <tr><td data-l="Idea"><b>2. Count refusals</b> (<code>notifyFails</code>, <code>notifyDropBytes</code>)</td><td data-l="What">Counters in <code>g_bleStatus</code>, the web UI and <code>/api/status</code>.</td><td data-l="Outcome"><span class="tag good">applied</span> It is what ruled out refusals and located the loss after <code>notify()</code>.</td></tr>
+      <tr><td data-l="Idea"><b>3. Notifications sized to the negotiated MTU</b></td><td data-l="What">Request MTU 185, follow the negotiated MTU in <code>onMTUChange</code>, send up to MTU − 3 bytes per notification.</td><td data-l="Outcome"><span class="tag good">final fix</span> Applied alone. 100% on the iPhone, 99.5% on the PC (below).</td></tr>
+      <tr><td data-l="Idea"><b>4a. Request a shorter connection interval</b></td><td data-l="What"><code>updateConnParams(handle, 12, 24, 0, 400)</code> in <code>onConnect()</code>.</td><td data-l="Outcome">Not needed so far. An even 1.5&nbsp;KB/s feed already reaches 100% on the default interval. Not found in the repository.</td></tr>
+      <tr><td data-l="Idea"><b>4b. Shorter <code>BLE_FAIL_DELAY</code></b> (15 → 5&nbsp;ms)</td><td data-l="What">Retries sooner after a refusal.</td><td data-l="Outcome">Irrelevant: it only acts after a refusal.</td></tr>
+      <tr><td data-l="Idea"><b>5. Turn Wi-Fi off</b></td><td data-l="What">Frees radio time for BLE connection events.</td><td data-l="Outcome">Real but small (about 20% on an even feed at MTU 23), and it removes the web UI. Not needed for the fix. Not tested at MTU 185.</td></tr>
+      <tr><td data-l="Idea"><b>6. Send fewer bytes</b></td><td data-l="What">Filter sentences or lower the receiver's output rate.</td><td data-l="Outcome">Not tried. It would hide the problem and remove data.</td></tr>
+      <tr><td data-l="Idea"><b>7. Send each chunk with its payload</b> (<code>notify(data, len)</code>)</td><td data-l="What">Avoids the value being overwritten before the host sends it.</td><td data-l="Outcome">Not tried. Candidate only if loss remains (see the 0.5% on the PC).</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>The final fix: modification 3</h3>
+  <p class="fix">Notifications follow the MTU the central negotiates, up to 182&nbsp;B. A 1.5&nbsp;KB second is about 9 notifications instead of about 75, well below the 13–26 per burst the stack handled at 20&nbsp;B, and the sustained ceiling rises from ~1.9&nbsp;KB/s to above 6&nbsp;KB/s (not yet measured above that).</p>
+  <p class="loc"><code>include/app.h</code></p>
+<pre class="diff"><span class="c">// Requested ATT MTU. Notifications are sized to (negotiated MTU - 3), capped at BLE_NOTIFY_CHUNK.</span>
+<span class="d">-#define BLE_MTU_CFG 23</span>
+<span class="a">+#define BLE_MTU_CFG 185</span></pre>
+  <p class="loc"><code>src/main.cpp</code>, MTU state and callbacks</p>
+<pre class="diff"><span class="d">-static volatile uint16_t g_ble_mtu = BLE_MTU;</span>
+<span class="a">+static volatile uint16_t g_ble_mtu = 23;   // ATT default until the MTU exchange completes</span>
+<span class="c">// ServerCallbacks::onConnect: fall back to 23 instead of BLE_MTU</span>
+<span class="a">+  void onMTUChange(uint16_t MTU, NimBLEConnInfo&amp; connInfo) override {</span>
+<span class="a">+    (void)connInfo;</span>
+<span class="a">+    g_ble_mtu = MTU;          // read by task_ble_tx on its next loop</span>
+<span class="a">+    g_bleStatus.mtu = MTU;    // shown on the status page</span>
+<span class="a">+  }</span>
+<span class="c">// ServerCallbacks::onDisconnect</span>
+<span class="a">+    g_ble_mtu = 23;           // next connection starts from the ATT default</span></pre>
+  <p class="loc"><code>src/main.cpp</code>, <code>task_ble_tx</code>: payload size computed on every loop, not once at task start</p>
+<pre class="diff"><span class="d">-  size_t max_payload = BLE_NOTIFY_CHUNK;</span>
+<span class="d">-  if (g_ble_mtu &gt; 3 &amp;&amp; (g_ble_mtu - 3) &lt; max_payload) { max_payload = g_ble_mtu - 3; }</span>
+<span class="d">-  const size_t low_rate_threshold = max_payload / 2;</span>
+  for (;;) {
+<span class="a">+    size_t max_payload = BLE_NOTIFY_CHUNK;</span>
+<span class="a">+    const uint16_t mtu = g_ble_mtu;</span>
+<span class="a">+    if (mtu &gt; 3 &amp;&amp; (size_t)(mtu - 3) &lt; max_payload) { max_payload = mtu - 3; }</span>
+<span class="a">+    const size_t low_rate_threshold = max_payload / 2;</span></pre>
+  <p><code>docs/FLAGS.md</code> and the <code>platformio.ini</code> comment now give 185 as the default. The 185 is a request: the effective MTU is whatever the central negotiates (the PC capture shows about 123).</p>
+
+  <h3>Results with the fix (MTU 185 requested)</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Central</th><th>Feed (<code>clean60.bin</code>)</th><th class="n">Before (MTU 23)</th><th class="n">After</th></tr></thead>
+    <tbody>
+      <tr class="after"><td>iPhone, Wi-Fi off</td><td>1 Hz burst, <code>--mode realtime</code></td><td class="n red">≈ 33%</td><td class="n good"><b>100%</b></td></tr>
+      <tr class="after"><td>iPhone, Wi-Fi off</td><td>even 4,000 B/s, 32 B writes</td><td class="n red">47%</td><td class="n good"><b>100%</b></td></tr>
+      <tr class="after"><td>iPhone, Wi-Fi off</td><td>even 6,000 B/s, 32 B writes</td><td class="n">not run</td><td class="n good"><b>100%</b></td></tr>
+      <tr class="after"><td>iPhone, Wi-Fi off</td><td>2,900 B/s, 512 B writes</td><td class="n">not run (512 B at 1,500 B/s: 74.9%)</td><td class="n good"><b>100%</b></td></tr>
+      <tr class="after"><td>PC (<code>ble_capture.py</code>)</td><td>60 epochs of 1,490–1,497 B, consistent with the 1 Hz feed</td><td class="n red">≈ 39–48%</td><td class="n good"><b>99.5%</b></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>The PC run in detail</h3>
+  <p>From <code>ble_capture_20261205_205442_666026_report.md</code> (70.3&nbsp;s, <code>compare_capture.py</code>): 89,269 of 89,743&nbsp;B kept (99.5%).</p>
+  <ul>
+    <li><b>Notification sizes:</b> 775 notifications, 717 of 120&nbsp;B, 47 of 57&nbsp;B, 11 of 50&nbsp;B. The PC negotiated an ATT MTU of about 123, not 185, and still gets 6 times the old payload. The 57 and 50&nbsp;B notifications are epoch ends.</li>
+    <li><b>Loss:</b> 474&nbsp;B in 2 gaps, 297&nbsp;B and 177&nbsp;B (offsets 53,518 and 75,798). Both are sums of whole notifications (297 = 120 + 120 + 57, 177 = 120 + 57): about 5 notifications lost out of 775. Both fall in the last 300&nbsp;B of an epoch (the BeiDou GSV sentences); positions 0 to 1,199 were kept at 100%.</li>
+    <li><b>Integrity:</b> every received byte comes from the source, in order. 1,312 of 1,312 sentences valid. 57 of 60 epochs complete.</li>
+    <li>The feed mode, Wi-Fi state and whether other Bluetooth devices were connected were not recorded for this run.</li>
+  </ul>
+  <p><code>compare_capture.py</code> used to test gaps only as multiples of 20&nbsp;B, which no longer fits larger MTUs. It now tests sums of the notification sizes in the capture's JSON summary (those making up at least 1% of the notifications), with <code>--notify-size N</code> kept as an override.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>7. What is not yet shown</h2>
+  <ul>
+    <li><b>The negotiated MTU on the iPhone.</b> The web UI was off, so the value from <code>onMTUChange</code> was not read. On the PC it is known from the capture. For the iPhone, the results assume notifications larger than 20&nbsp;B.</li>
+    <li><b>MTU 185 with Wi-Fi on.</b> At MTU 23, Wi-Fi cost about 20% on an even feed.</li>
+    <li><b>The full <code>clean.bin</code> (600&nbsp;s).</b> All runs used the 60&nbsp;s file, and the 512&nbsp;B writes at 1,500&nbsp;B/s were not repeated at MTU 185.</li>
+    <li><b>The PC's remaining 0.5%.</b> About 5 whole notifications lost in 70&nbsp;s, in the last 300&nbsp;B of an epoch. Check whether it repeats, and whether the iPhone shows any loss on the full file. If it does, test <code>notify(data, len)</code> (idea 7).</li>
+    <li><b>The ceiling above 6&nbsp;KB/s</b> (the UART line limit is about 11.5&nbsp;KB/s at 115200 baud).</li>
+    <li><b>The low-rate throttle.</b> With 182&nbsp;B payloads the threshold is about 91&nbsp;B; a chunk below it is followed by a 100&nbsp;ms delay (<code>BLE_LOW_RATE_DELAY_MS</code>) instead of 1&nbsp;ms. At a steady 1.5&nbsp;KB/s data accumulates during the delay, but it can add up to 100&nbsp;ms of latency. Not measured.</li>
+    <li><b>The code-reading explanation</b> of why <code>notify()</code> never fails (section 5) was not tested directly.</li>
+    <li><b>The WiFi (TCP) path</b> has the same discard pattern (<code>task_tcp_io</code> drops the unsent remainder of a partial <code>write()</code> into <code>uart2tcpDrops</code>). It is not covered by the BLE change, and no TCP capture exists.</li>
+    <li><b>RTCM (phone → board).</b> Corrections reach RTK Fixed with <code>ble2uartDrops = 0</code>, but the phone's write rate and any loss before the board were not measured. The larger MTU applies to both directions.</li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Appendix A. Test files and commands</h2>
+  <p>Run from <code>utils/link-capture/</code>. The random seed is fixed (default 42), so the same command always writes the same file. Needs only the Python standard library, plus <code>pyserial</code> and <code>bleak</code> for the feed and the capture.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>File</th><th>Content</th><th>Generated with</th></tr></thead>
+    <tbody>
+      <tr><td data-l="File"><code>test.bin</code></td><td data-l="Content">600 s at 1&nbsp;Hz, ~540&nbsp;B per second (8 GPS sentences), 323,229&nbsp;B, about 2% deliberate defects</td><td data-l="Generated with"><code>python gen_test_bin.py</code></td></tr>
+      <tr><td data-l="File"><code>clean.bin</code> (v1)</td><td data-l="Content">Same profile, no defects, 323,923&nbsp;B</td><td data-l="Generated with"><code>python gen_test_bin.py --errors 0 --no-trailing --output clean.bin</code></td></tr>
+      <tr><td data-l="File"><code>clean.bin</code> (v2)</td><td data-l="Content">600 s, 1,490–1,499&nbsp;B per second (22 sentences, 4 constellations), no defects, 898,711&nbsp;B, 13,200 sentences</td><td data-l="Generated with"><code>python gen_test_bin.py --errors 0 --no-trailing --constellations 4 --output clean.bin</code></td></tr>
+      <tr><td data-l="File"><code>clean60.bin</code></td><td data-l="Content">60 s of the v2 profile, 89,743&nbsp;B. A quick run, not comparable with the full-file results.</td><td data-l="Generated with"><code>python gen_test_bin.py --errors 0 --no-trailing --constellations 4 --seconds 60 --output clean60.bin</code></td></tr>
+    </tbody>
+  </table></div>
+  <h3>Commands used in this report</h3>
+<pre># capture on the PC (start first), then feed from a second terminal
+python ble_capture.py --device MyGNSS --seconds 90
+
+# 1 Hz burst (a receiver-like epoch each second)
+python feed_uart.py --port COM5 --baud 115200 --file clean60.bin --mode realtime
+
+# even feed at a given rate, with the size of each write
+python feed_uart.py --port COM5 --baud 115200 --file clean60.bin --mode constant --rate 1500 --chunk 32
+python feed_uart.py --port COM5 --baud 115200 --file clean60.bin --mode constant --rate 2900 --chunk 512
+
+# compare the capture with the fed file
+python compare_capture.py clean60.bin ble_capture_&lt;stamp&gt;.bin</pre>
+  <p>The iPhone has no script: start the app's recording, run the same feed, and compare the received byte count with the 89,743&nbsp;B fed. Counters (<code>txBytes</code>, <code>notifyFails</code>, <code>uart2bleDrops</code>) are read from the web UI or <code>/api/status</code>, so they need Wi-Fi on.</p>
+
+  <h3>Key parameters of the firmware</h3>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Parameter</th><th>Value</th><th>Where</th></tr></thead>
+    <tbody id="params"></tbody>
+  </table></div>
+</div></section>
+
+<script>
+{
+const bars=[
+ {h:"Before: MTU 23, 20 B notifications"},
+ {id:"PC, 1 Hz burst (T4)",s:"4 Dec, 1.5 KB per second",kept:48.2},
+ {id:"PC, 1 Hz burst (Test A)",s:"Wi-Fi on",kept:39.0},
+ {id:"iPhone, 1 Hz burst (Test A)",s:"Wi-Fi on",kept:38.7},
+ {id:"iPhone, 1 Hz burst",s:"Wi-Fi off",kept:33},
+ {id:"iPhone, even 4 KB/s",s:"Wi-Fi off",kept:47},
+ {h:"After: MTU 185 requested, up to 182 B notifications"},
+ {id:"iPhone, 1 Hz burst",s:"Wi-Fi off",kept:100},
+ {id:"iPhone, even 4 KB/s",s:"Wi-Fi off",kept:100},
+ {id:"iPhone, even 6 KB/s",s:"Wi-Fi off",kept:100},
+ {id:"PC, 1 Hz feed",s:"120 B notifications",kept:99.5}];
+document.getElementById("bars").innerHTML=bars.map(r=>r.h?`<h4>${r.h}</h4>`:`<div class="bar"><div class="l">${r.id}<small>${r.s}</small></div><div class="track"><div class="fill" style="width:${r.kept}%"></div></div><div class="v${r.kept<60?" red":""}">${r.kept}%</div></div>`).join("");
+const runs=[
+ {id:"P1",f:"not recorded (test.bin, ~4.1 KB/s average)",c:"200925 · 79.6 s",fed:323229,rx:165533,kept:51.2,n:"9,661 (20 B: 6,214; 12 B: 3,395)",gap:"122 ms",valid:"79.8% (1,962/2,459)",err:"357 / 98 / 26"},
+ {id:"P2",f:"not recorded (test.bin, one burst per second)",c:"201407 · 58.9 s",fed:27695,rx:20862,kept:75.3,n:"1,047 (20 B: 1,038)",gap:"1,006 ms",valid:"93.0% (264/284)",err:"15 / 2 / 29"},
+ {id:"P3",f:"not recorded (test.bin, one burst per second)",c:"201834 · 30.1 s",fed:12516,rx:9496,kept:75.9,n:"478 (20 B: 468)",gap:"1,010 ms",valid:"92.3% (120/130)",err:"8 / 0 / 13"},
+ {id:"T1",f:"--file clean.bin (v1) --mode constant --rate 500",c:"203546 · 30.1 s",fed:13536,rx:13452,kept:99.4,n:"839 (20 B: 423; 12 B: 416)",gap:"121 ms",valid:"98.5% (196/199)",err:"1 / 2 / 0"},
+ {id:"T2",f:"--file clean.bin (v1) --mode ramp --min-rate 500 --max-rate 3000 --period 60",c:"204355 · 60.1 s",fed:103456,rx:81488,kept:78.8,n:"5,018 (20 B: 2,659; 12 B: 2,359)",gap:"118 ms",valid:"82.0% (984/1,200)",err:"173 / 28 / 16"},
+ {id:"T3",f:"same as T2 + --chunk 40",c:"205239 · 60.1 s",fed:102400,rx:91580,kept:89.4,n:"4,579 (all 20 B)",gap:"119 ms",valid:"88.5% (1,193/1,348)",err:"123 / 19 / 5"},
+ {id:"T4",f:"--file clean.bin (v2, 1.5 KB per second) --mode realtime",c:"210414 · 60.1 s",fed:84935,rx:40921,kept:48.2,n:"2,050 (20 B: 2,033)",gap:"893 ms",valid:"86.5% (493/570)",err:"71 / 3 / 50"}];
+const fmt=x=>x.toLocaleString("en-US");
+document.getElementById("runs").innerHTML=runs.map(r=>`<tr><td data-l="Run"><b>${r.id}</b></td><td data-l="Feed command"><code>${r.f}</code></td><td data-l="Capture" class="n">${r.c}</td><td data-l="Fed → received" class="n">${fmt(r.fed)} → ${fmt(r.rx)} B</td><td data-l="Kept" class="n"><b class="${r.kept<60?"red":""}">${r.kept}%</b></td><td data-l="Notifications" class="n">${r.n}</td><td data-l="Longest gap" class="n">${r.gap}</td><td data-l="Valid" class="n">${r.valid}</td><td data-l="Err / malf / int" class="n">${r.err}</td></tr>`).join("");
+const params=[
+ ["ATT MTU requested","185 after the fix (BLE_MTU_CFG default in app.h); 23 before","include/app.h, platformio.ini"],
+ ["Payload per notification","MTU − 3, capped at BLE_NOTIFY_CHUNK = 182 B; 20 B before","include/app.h, src/main.cpp"],
+ ["MTU seen by the firmware","onConnect() reads connInfo.getMTU(); onMTUChange() updates g_ble_mtu (starts at 23)","src/main.cpp"],
+ ["UART → BLE stream buffer","SB_UART_TO_BLE_SIZE = 4,096 B, trigger level 1","include/app.h"],
+ ["Pull wait","BLE_TX_WAIT_TICKS = 50 ms","include/app.h"],
+ ["Delay after notify accepted","BLE_OK_DELAY = 1 ms; 100 ms (BLE_LOW_RATE_DELAY_MS) if the chunk is below half the payload","include/app.h, src/main.cpp"],
+ ["Delay after notify refused","BLE_FAIL_DELAY = 15 ms, then the chunk is dropped (never seen in the tests)","include/app.h, src/main.cpp"],
+ ["GNSS_HZ_CFG","1 (default)","include/app.h"],
+ ["GNSS UART","115200 baud 8N1 (as fed); pins and baud rate come from NVS (set through the web UI or the serial config tool), unconfigured otherwise","src/main.cpp, src/config_gnss.cpp"],
+ ["UART read loop","task_uart_rx, priority 3, reads up to UART_CHUNK = 256 B, 2 ms idle poll","src/main.cpp, include/app.h"],
+ ["BLE send loop","task_ble_tx, priority 2, 4,096 B stack","src/main.cpp"],
+ ["BLE stack","NimBLE-Arduino ^2.5.2, TX power ESP_PWR_LVL_P6","platformio.ini, src/main.cpp"],
+ ["Centrals","Windows PC with ble_capture.py (Bleak), and an iPhone app, on the Nordic UART TX characteristic 6e400003-…","capture JSON"],
+ ["Feeder","feed_uart.py via USB-UART adapter on COM5; 32 B writes unless --chunk","utils/link-capture"]];
+document.getElementById("params").innerHTML=params.map(p=>`<tr><td data-l="Parameter"><b>${p[0]}</b></td><td data-l="Value">${p[1]}</td><td data-l="Where" class="meta">${p[2]}</td></tr>`).join("");
+const prof=[100,100,100,55,34,20,42,29,39,31,29,44,28,44,31];
+document.getElementById("prof").innerHTML=prof.map((v,i)=>`<div class="${v<100?"lo":""}" style="height:${v}%" title="${i*100}–${i*100+100} B: ${v}% kept"></div>`).join("");
+document.getElementById("axis").innerHTML=prof.map((v,i)=>`<span>${i*100}</span>`).join("");
+}
+</script>
+</body>
+</html>

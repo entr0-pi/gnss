@@ -460,6 +460,8 @@ async function refresh(){
     $('ble_txBytes').textContent  = fmtBytes(s.ble?.txBytes);
     $('ble_rxBytes').textContent  = fmtBytes(s.ble?.rxBytes);
     $('ble_uart2bleDrops').textContent = fmtBytes(s.ble?.uart2bleDrops);
+    $('ble_notifyFails').textContent = safe(s.ble?.notifyFails);
+    $('ble_notifyDropBytes').textContent = fmtBytes(s.ble?.notifyDropBytes);
     $('ble_ble2uartDrops').textContent = fmtBytes(s.ble?.ble2uartDrops);
 
     const gpsOk = safe_ok(s.gps?.valid);

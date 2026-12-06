@@ -388,7 +388,7 @@ The report is written to `<capture>_report.md` unless `--report` is given. If th
 |---|---|---|
 | `--report PATH` | `<capture>_report.md` | Markdown output. |
 | `--epoch-marker TEXT` | `$GNGGA` | Sentence that starts each epoch. |
-| `--notify-size N` | 20 | Notification payload used to test gap sizes. `0` skips the test. |
+| `--notify-size N` | from the capture | Test gap sizes as multiples of this payload. By default the notification sizes in the capture's JSON summary are used (sizes that are at least 1% of the notifications), and a gap matches when it is a sum of them; without a JSON summary, 20 is assumed. `0` skips the test. |
 | `--window N` | 8192 | How far ahead in the source each piece is searched. Raise it if gaps are longer. |
 | `--max-gaps N` | 50 | Gaps listed in the report. |
 

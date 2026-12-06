@@ -147,17 +147,21 @@ struct BleStatus {
   volatile uint32_t txBytes        = 0;      // bytes successfully notified (device -> phone)
   volatile uint32_t rxBytes        = 0;      // bytes received from phone writes (phone -> device)
   volatile uint32_t uart2bleDrops  = 0;      // drops when UART->BLE buffer is full
+  volatile uint32_t notifyFails     = 0;      // notify() refused by the BLE stack
+  volatile uint32_t notifyDropBytes = 0;      // bytes discarded after a refusal
   volatile uint32_t ble2uartDrops  = 0;      // drops when BLE->UART buffer is full
 
   // Convenience: reset the counters (does not affect connection state).
   void resetCounters() {
     txBytes = 0; rxBytes = 0;
     uart2bleDrops = 0; ble2uartDrops = 0;
+    notifyFails = 0; notifyDropBytes = 0;
   }
 };
 
 static BleStatus g_bleStatus;
-static volatile uint16_t g_ble_mtu = BLE_MTU;
+// Starts at the ATT default (23) until the MTU exchange completes (onMTUChange).
+static volatile uint16_t g_ble_mtu = 23;
 // ======================= END BLE STATUS (BLOCK) =======================
 #endif
 
@@ -196,6 +200,8 @@ bool webui_get_ble_snapshot(WebuiBleSnapshot& out) {
   out.txBytes = g_bleStatus.txBytes;
   out.rxBytes = g_bleStatus.rxBytes;
   out.uart2bleDrops = g_bleStatus.uart2bleDrops;
+  out.notifyFails = g_bleStatus.notifyFails;
+  out.notifyDropBytes = g_bleStatus.notifyDropBytes;
   out.ble2uartDrops = g_bleStatus.ble2uartDrops;
 
   return true;
@@ -306,9 +312,16 @@ class ServerCallbacks : public NimBLEServerCallbacks {
       g_ble_mtu = negotiated;
       g_bleStatus.mtu = negotiated;
     } else {
-      g_ble_mtu = BLE_MTU;
-      g_bleStatus.mtu = BLE_MTU;
+      g_ble_mtu = 23;
+      g_bleStatus.mtu = 23;
     }
+  }
+
+  // Called when the MTU exchange completes (or changes) after connection.
+  void onMTUChange(uint16_t MTU, NimBLEConnInfo& connInfo) override {
+    (void)connInfo;
+    g_ble_mtu = MTU;          // read by task_ble_tx on its next loop
+    g_bleStatus.mtu = MTU;    // shown on the status page
   }
 
   // Called when the central disconnects.
@@ -327,7 +340,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     // ---- status hook ----
     g_bleStatus.connected = false;
     g_bleStatus.mtu = 0;
-
+    g_ble_mtu = 23;           // next connection starts from the ATT default
 
     // Resume advertising so another central can connect.
     NimBLEDevice::startAdvertising();
@@ -1022,13 +1035,15 @@ static void task_ble_tx(void* arg) {
   // Scratch buffer for BLE notify payload.
   uint8_t out[BLE_NOTIFY_CHUNK];
 
-  size_t max_payload = BLE_NOTIFY_CHUNK;
-  if (g_ble_mtu > 3 && (g_ble_mtu - 3) < max_payload) {
-    max_payload = g_ble_mtu - 3;
-  }
-  const size_t low_rate_threshold = max_payload / 2;
-
   for (;;) {
+    // Payload follows the negotiated MTU (updated by onMTUChange), capped at the buffer size.
+    size_t max_payload = BLE_NOTIFY_CHUNK;
+    const uint16_t mtu = g_ble_mtu;
+    if (mtu > 3 && (size_t)(mtu - 3) < max_payload) {
+      max_payload = mtu - 3;
+    }
+    const size_t low_rate_threshold = max_payload / 2;
+
     // If not connected or not subscribed, don't drain the UART buffer endlessly.
     // This prevents building "notify backlog handling" complexity and keeps stream live.
     if (!(g_connected && g_notifyEn && g_txChar)) {
@@ -1068,6 +1083,8 @@ static void task_ble_tx(void* arg) {
         vTaskDelay(BLE_OK_DELAY);
       }
     } else {
+      g_bleStatus.notifyFails++;
+      g_bleStatus.notifyDropBytes += got;    // the chunk is discarded
       vTaskDelay(BLE_FAIL_DELAY);
     }
   }

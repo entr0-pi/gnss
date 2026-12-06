@@ -27,6 +27,8 @@ struct WebuiBleSnapshot {
   uint32_t txBytes;          // truncated from uint64_t
   uint32_t rxBytes;          // truncated from uint64_t
   uint32_t uart2bleDrops;    // drops pushing UART->BLE stream buffer
+  uint32_t notifyFails;      // notify() refusals
+  uint32_t notifyDropBytes;  // bytes discarded after a refusal
   uint32_t ble2uartDrops;    // drops pushing BLE->UART stream buffer
 };
 

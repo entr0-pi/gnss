@@ -115,7 +115,7 @@ NVS namespace is never written.
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | `BLE_DEVICE_NAME` | string | `"GNSS-BLE"` | BLE advertising name visible on the phone. |
-| `BLE_MTU_CFG` | int | `23` | Requested ATT MTU. Higher values reduce per-packet overhead. |
+| `BLE_MTU_CFG` | int | `185` | Requested ATT MTU. Notifications are sized to the MTU the central actually negotiates (minus 3), up to this value. |
 | `GNSS_HZ_CFG` | int | `1` | GNSS output rate in Hz. Used to derive `BLE_LOW_RATE_DELAY_MS` for notification pacing. |
 
 ---

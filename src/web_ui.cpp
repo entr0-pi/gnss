@@ -164,6 +164,8 @@ static void handleStatus() {
     bleObj["txBytes"]        = ble.txBytes;
     bleObj["rxBytes"]        = ble.rxBytes;
     bleObj["uart2bleDrops"]  = ble.uart2bleDrops;
+    bleObj["notifyFails"]     = ble.notifyFails;
+    bleObj["notifyDropBytes"] = ble.notifyDropBytes;
     bleObj["ble2uartDrops"]  = ble.ble2uartDrops;
   }
 

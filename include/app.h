@@ -177,8 +177,10 @@ static const char* SOFTAP_PASS = SOFTAP_PASS_VALUE;
 #endif
 
 // Requested ATT MTU. Higher MTU can reduce overhead for a stream like NMEA.
+// The effective MTU is whatever the central negotiates; notifications are sized
+// to (negotiated MTU - 3), capped at BLE_NOTIFY_CHUNK (= BLE_MTU_CFG - 3).
 #ifndef BLE_MTU_CFG
-#define BLE_MTU_CFG 23
+#define BLE_MTU_CFG 247
 #endif
 static const uint16_t BLE_MTU = BLE_MTU_CFG;
 
