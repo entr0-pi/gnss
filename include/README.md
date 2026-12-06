@@ -25,7 +25,7 @@ Build flags (override in `platformio.ini`):
 - `HARD_TX_PIN` (required when `FORCE_HARDCODED_UART=1`).
 - `HARD_BAUD` (required when `FORCE_HARDCODED_UART=1`).
 - `BLE_DEVICE_NAME` (default `"GNSS-BLE"`): BLE advertising name.
-- `BLE_MTU_CFG` (default `23`): requested BLE MTU.
+- `BLE_MTU_CFG` (default `247`): requested BLE MTU.
 - `GNSS_HZ_CFG` (default `1`): GNSS output rate in Hz.
 - `NTRIP_CLIENT_ENABLE_TASK` (default `1`): run NTRIP in a dedicated task (`0` = taskless mode).
 - `NTRIP_CLIENT_ENABLE_REV1_FALLBACK` (default `1`): retry with NTRIP Rev1 when Rev2 handshake fails.

@@ -70,7 +70,7 @@ pre.diff .d{color:var(--red);display:block}pre.diff .a{color:var(--good);display
 <section class="band"><div class="wrap top">
   <div>
     <h1>BLE NMEA loss: root cause and fix</h1>
-    <p class="lead">The board lost most of a 1&nbsp;Hz GNSS burst on the way to the phone, even though <code>notify()</code> never failed. The cause was the <b>number of notifications</b>: at the default MTU every notification carried 20&nbsp;B, and the BLE stack handled only about 13 to 26 of them at once and about 95 per second. <b class="good">Sizing notifications to the negotiated MTU (up to 182&nbsp;B) removed the loss: 100% on the iPhone, 99.5% on the PC.</b></p>
+    <p class="lead">The board lost most of a 1&nbsp;Hz GNSS burst on the way to the phone, even though <code>notify()</code> never failed. The cause was the <b>number of notifications</b>: at the default MTU every notification carried 20&nbsp;B, and the BLE stack handled only about 13 to 26 of them at once and about 95 per second. <b class="good">Sizing notifications to the negotiated MTU removed the loss: 100% on the iPhone, 99.5% on the PC (tested with MTU 185 requested, up to 182&nbsp;B). The retained MTU is 247 (up to 244&nbsp;B per notification).</b></p>
     <p class="meta"><b>Report date:</b> 5 December 2026 · <b>Firmware:</b> <code>Stable_v4.0_11-2026</code> + modifications 2 and 3 · Device <code>MyGNSS</code> (ESP32), centrals: Windows PC (<code>ble_capture.py</code>, Bleak) and an iPhone app.</p>
     <p class="meta">This report merges <code>ble-loss-report_2026-12-04.html</code> and <code>test-a-report_2026-12-05.md</code>. Numbers come from capture files and the board's counters. Anything not measured is labelled as such.</p>
     <div class="figs">
@@ -94,7 +94,7 @@ pre.diff .d{color:var(--red);display:block}pre.diff .a{color:var(--good);display
     <li><div><b>First hypothesis.</b> By reading the firmware, the loss was attributed to <code>notify()</code> being refused, after which <code>task_ble_tx</code> discards the chunk. The proposed fix was a retry, plus counters, a larger MTU and a connection-interval request.</div></li>
     <li><div><b>Test A (5 Dec) rejected it.</b> With counters added, <code>notify()</code> was never refused (0 refusals, 0 dropped bytes, 0 stream-buffer drops), yet about 61% of the accepted bytes never arrived, on the PC and on the iPhone alike. The loss happens after <code>notify()</code> accepted the data, so a retry would never act.</div></li>
     <li><div><b>Narrowing it down.</b> Follow-up runs showed that the loss depends on how many notifications are sent at once and per second, not on bytes: a burst of 256&nbsp;B was safe, 512&nbsp;B was not, and delivery plateaued near 1.9&nbsp;KB/s however fast the feed ran. Wi-Fi cost about 20% on an even feed but did not explain the burst loss.</div></li>
-    <li><div><b>Fix.</b> Notifications sized to the negotiated MTU (modification 3, section 6). A 1.5&nbsp;KB second becomes about 9 notifications instead of about 75, below the limit. Results: 100% on the iPhone for a 1&nbsp;Hz burst and for even feeds up to 6&nbsp;KB/s, 99.5% on the PC.</div></li>
+    <li><div><b>Fix.</b> Notifications sized to the negotiated MTU (modification 3, section 6). A 1.5&nbsp;KB second becomes about 9 notifications instead of about 75, below the limit. Results: 100% on the iPhone for a 1&nbsp;Hz burst and for even feeds up to 6&nbsp;KB/s, 99.5% on the PC. These runs requested MTU 185; the final retained value is <b>247</b> (<code>BLE_MTU_CFG</code>).</div></li>
   </ol>
 </div></section>
 
@@ -235,7 +235,7 @@ else    { vTaskDelay(BLE_FAIL_DELAY); }   // next loop overwrites out: the chunk
     <tbody>
       <tr><td data-l="Idea"><b>1. Retry a refused notification</b></td><td data-l="What">Keep the chunk and resend after <code>BLE_FAIL_DELAY</code>.</td><td data-l="Outcome"><span class="tag red">rejected</span> Test A: no refusals, so it would never act. Not applied.</td></tr>
       <tr><td data-l="Idea"><b>2. Count refusals</b> (<code>notifyFails</code>, <code>notifyDropBytes</code>)</td><td data-l="What">Counters in <code>g_bleStatus</code>, the web UI and <code>/api/status</code>.</td><td data-l="Outcome"><span class="tag good">applied</span> It is what ruled out refusals and located the loss after <code>notify()</code>.</td></tr>
-      <tr><td data-l="Idea"><b>3. Notifications sized to the negotiated MTU</b></td><td data-l="What">Request MTU 185, follow the negotiated MTU in <code>onMTUChange</code>, send up to MTU − 3 bytes per notification.</td><td data-l="Outcome"><span class="tag good">final fix</span> Applied alone. 100% on the iPhone, 99.5% on the PC (below).</td></tr>
+      <tr><td data-l="Idea"><b>3. Notifications sized to the negotiated MTU</b></td><td data-l="What">Request MTU 185 (tested; 247 retained in the end), follow the negotiated MTU in <code>onMTUChange</code>, send up to MTU − 3 bytes per notification.</td><td data-l="Outcome"><span class="tag good">final fix</span> Applied alone. 100% on the iPhone, 99.5% on the PC (below).</td></tr>
       <tr><td data-l="Idea"><b>4a. Request a shorter connection interval</b></td><td data-l="What"><code>updateConnParams(handle, 12, 24, 0, 400)</code> in <code>onConnect()</code>.</td><td data-l="Outcome">Not needed so far. An even 1.5&nbsp;KB/s feed already reaches 100% on the default interval. Not found in the repository.</td></tr>
       <tr><td data-l="Idea"><b>4b. Shorter <code>BLE_FAIL_DELAY</code></b> (15 → 5&nbsp;ms)</td><td data-l="What">Retries sooner after a refusal.</td><td data-l="Outcome">Irrelevant: it only acts after a refusal.</td></tr>
       <tr><td data-l="Idea"><b>5. Turn Wi-Fi off</b></td><td data-l="What">Frees radio time for BLE connection events.</td><td data-l="Outcome">Real but small (about 20% on an even feed at MTU 23), and it removes the web UI. Not needed for the fix. Not tested at MTU 185.</td></tr>
@@ -245,7 +245,7 @@ else    { vTaskDelay(BLE_FAIL_DELAY); }   // next loop overwrites out: the chunk
   </table></div>
 
   <h3>The final fix: modification 3</h3>
-  <p class="fix">Notifications follow the MTU the central negotiates, up to 182&nbsp;B. A 1.5&nbsp;KB second is about 9 notifications instead of about 75, well below the 13–26 per burst the stack handled at 20&nbsp;B, and the sustained ceiling rises from ~1.9&nbsp;KB/s to above 6&nbsp;KB/s (not yet measured above that).</p>
+  <p class="fix">Notifications follow the MTU the central negotiates, up to 182&nbsp;B when 185 is requested (tested) and up to 244&nbsp;B with the retained MTU 247. A 1.5&nbsp;KB second is about 9 notifications instead of about 75, well below the 13–26 per burst the stack handled at 20&nbsp;B, and the sustained ceiling rises from ~1.9&nbsp;KB/s to above 6&nbsp;KB/s (not yet measured above that).</p>
   <p class="loc"><code>include/app.h</code></p>
 <pre class="diff"><span class="c">// Requested ATT MTU. Notifications are sized to (negotiated MTU - 3), capped at BLE_NOTIFY_CHUNK.</span>
 <span class="d">-#define BLE_MTU_CFG 23</span>
@@ -270,9 +270,9 @@ else    { vTaskDelay(BLE_FAIL_DELAY); }   // next loop overwrites out: the chunk
 <span class="a">+    const uint16_t mtu = g_ble_mtu;</span>
 <span class="a">+    if (mtu &gt; 3 &amp;&amp; (size_t)(mtu - 3) &lt; max_payload) { max_payload = mtu - 3; }</span>
 <span class="a">+    const size_t low_rate_threshold = max_payload / 2;</span></pre>
-  <p><code>docs/FLAGS.md</code> and the <code>platformio.ini</code> comment now give 185 as the default. The 185 is a request: the effective MTU is whatever the central negotiates (the PC capture shows about 123).</p>
+  <p><code>docs/FLAGS.md</code> and the <code>platformio.ini</code> comment now gave 185 as the default during the tests; the final retained value is <b>247</b> (<code>BLE_MTU_CFG</code> in <code>include/app.h</code>, payload 244&nbsp;B), and those two files should be aligned to it. Either value is a request: the effective MTU is whatever the central negotiates (the PC capture shows about 123).</p>
 
-  <h3>Results with the fix (MTU 185 requested)</h3>
+  <h3>Results with the fix (MTU 185 requested during the tests; 247 retained afterwards, not re-measured)</h3>
   <div class="scroll"><table>
     <thead><tr><th>Central</th><th>Feed (<code>clean60.bin</code>)</th><th class="n">Before (MTU 23)</th><th class="n">After</th></tr></thead>
     <tbody>
@@ -299,6 +299,7 @@ else    { vTaskDelay(BLE_FAIL_DELAY); }   // next loop overwrites out: the chunk
   <h2>7. What is not yet shown</h2>
   <ul>
     <li><b>The negotiated MTU on the iPhone.</b> The web UI was off, so the value from <code>onMTUChange</code> was not read. On the PC it is known from the capture. For the iPhone, the results assume notifications larger than 20&nbsp;B.</li>
+    <li><b>The retained MTU 247.</b> All results above were measured with MTU 185 requested. 247 (244&nbsp;B notifications) follows the same mechanism but was not captured.</li>
     <li><b>MTU 185 with Wi-Fi on.</b> At MTU 23, Wi-Fi cost about 20% on an even feed.</li>
     <li><b>The full <code>clean.bin</code> (600&nbsp;s).</b> All runs used the 60&nbsp;s file, and the 512&nbsp;B writes at 1,500&nbsp;B/s were not repeated at MTU 185.</li>
     <li><b>The PC's remaining 0.5%.</b> About 5 whole notifications lost in 70&nbsp;s, in the last 300&nbsp;B of an epoch. Check whether it repeats, and whether the iPhone shows any loss on the full file. If it does, test <code>notify(data, len)</code> (idea 7).</li>
@@ -370,8 +371,8 @@ const runs=[
 const fmt=x=>x.toLocaleString("en-US");
 document.getElementById("runs").innerHTML=runs.map(r=>`<tr><td data-l="Run"><b>${r.id}</b></td><td data-l="Feed command"><code>${r.f}</code></td><td data-l="Capture" class="n">${r.c}</td><td data-l="Fed → received" class="n">${fmt(r.fed)} → ${fmt(r.rx)} B</td><td data-l="Kept" class="n"><b class="${r.kept<60?"red":""}">${r.kept}%</b></td><td data-l="Notifications" class="n">${r.n}</td><td data-l="Longest gap" class="n">${r.gap}</td><td data-l="Valid" class="n">${r.valid}</td><td data-l="Err / malf / int" class="n">${r.err}</td></tr>`).join("");
 const params=[
- ["ATT MTU requested","185 after the fix (BLE_MTU_CFG default in app.h); 23 before","include/app.h, platformio.ini"],
- ["Payload per notification","MTU − 3, capped at BLE_NOTIFY_CHUNK = 182 B; 20 B before","include/app.h, src/main.cpp"],
+ ["ATT MTU requested","247 retained (BLE_MTU_CFG default in app.h); 185 during the tests; 23 before","include/app.h, platformio.ini"],
+ ["Payload per notification","MTU − 3, capped at BLE_NOTIFY_CHUNK = 244 B (182 B in the tests); 20 B before","include/app.h, src/main.cpp"],
  ["MTU seen by the firmware","onConnect() reads connInfo.getMTU(); onMTUChange() updates g_ble_mtu (starts at 23)","src/main.cpp"],
  ["UART → BLE stream buffer","SB_UART_TO_BLE_SIZE = 4,096 B, trigger level 1","include/app.h"],
  ["Pull wait","BLE_TX_WAIT_TICKS = 50 ms","include/app.h"],
